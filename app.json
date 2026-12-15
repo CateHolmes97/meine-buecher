@@ -21,6 +21,8 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "output": "static",
+      "name": "Meine Bücher",
       "favicon": "./assets/favicon.png"
     },
     "plugins": [

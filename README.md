@@ -37,6 +37,41 @@ npm run typecheck
 npx expo-doctor
 ```
 
+## Als Web-App aufs iPhone (kostenlos, ohne Apple-Konto)
+
+Die App lässt sich als Web-App (PWA) über Expo Hosting veröffentlichen und dann
+in Safari zum Home-Bildschirm hinzufügen – mit eigenem Symbol und ohne Browserleiste.
+
+Einmalig: kostenloses Konto auf https://expo.dev anlegen und anmelden:
+
+```powershell
+npx eas-cli@latest login
+```
+
+Veröffentlichen (auch für jedes spätere Update):
+
+```powershell
+npm run web:deploy
+```
+
+Beim ersten Mal fragt der Befehl, ob ein Expo-Projekt angelegt werden soll, und nach
+einem Namen für die Adresse. Danach erscheint die Adresse, z. B. `https://buecher.expo.app`.
+
+Auf dem iPhone: Adresse in **Safari** öffnen → Teilen-Symbol → **Zum Home-Bildschirm**.
+
+Hinweise zur Web-App:
+- Daten liegen im Speicher dieser Web-App auf dem iPhone (nicht in der Cloud). Sie sind
+  getrennt von Expo Go und von Safari-Tabs.
+- Der Barcode-Scan nutzt im Browser eine eingebaute Erkennung; die ISBN lässt sich
+  immer auch eintippen.
+
+Lokal testen, wie es veröffentlicht aussieht:
+
+```powershell
+npm run web:build
+npx expo serve
+```
+
 ## Für den App Store bauen
 
 Das geht ohne Mac über EAS Build in der Cloud. Dafür brauchst du ein Apple-Developer-Konto (99 $/Jahr):

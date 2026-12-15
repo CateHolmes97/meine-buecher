@@ -113,7 +113,7 @@ function Shelf({ children }: { children: React.ReactNode }) {
 
 function BookTile({ book, width }: { book: Book; width: number }) {
   return (
-    <Link href={{ pathname: '/book/[id]', params: { id: book.id } }} asChild>
+    <Link href={{ pathname: '/book/edit', params: { id: book.id } }} asChild>
       <Pressable style={{ width }} accessibilityLabel={`${book.title}, ${STATUS_LABELS[book.status]}`}>
         <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} width={width}>
           <View style={[styles.statusDot, { backgroundColor: colors.status[book.status] }]} />

@@ -18,7 +18,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="index" options={{ title: 'Meine Bücher', headerLargeTitle: true }} />
         <Stack.Screen name="book/new" options={{ title: 'Neues Buch', presentation: 'modal' }} />
-        <Stack.Screen name="book/[id]" options={{ title: 'Buch' }} />
+        <Stack.Screen name="book/edit" options={{ title: 'Buch' }} />
       </Stack>
     </BooksProvider>
   );
