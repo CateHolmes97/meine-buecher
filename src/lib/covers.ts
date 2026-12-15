@@ -1,15 +1,37 @@
 // Sucht passende Buchcover automatisch über Open Library und Google Books.
 // Beide Dienste sind kostenlos und brauchen keinen API-Schlüssel.
 // (Google Books hat ohne Schlüssel ein knappes, geteiltes Tageslimit – dann zählt nur Open Library.)
+//
+// Zusätzlich wird erkannt, wenn Titel/Autor einem bekannten Buch sehr ähnlich sind
+// (Tippfehler wie „zu“ statt „zum“) → Vorschlag „Meinten Sie vielleicht …?“.
 
 const MAX_RESULTS = 8;
+/** Ab dieser Ähnlichkeit (0–1) gilt ein Treffer als „gemeint“. */
+export const SUGGEST_THRESHOLD = 0.9;
 
-interface Candidate {
-  url: string;
-  score: number;
+export interface BookSuggestion {
+  title: string;
+  author: string;
 }
 
-function normalize(s: string) {
+export interface SearchResult {
+  covers: string[];
+  suggestion: BookSuggestion | null;
+}
+
+/** Ein gefundenes Buch aus einer der Quellen. */
+interface Hit {
+  title: string;
+  authors: string[];
+  coverUrl: string | null;
+  german: boolean;
+  /** kleineres Bild (Google) → bei Gleichstand nach hinten */
+  penalty: number;
+}
+
+// ---------- Textvergleich ----------
+
+export function normalize(s: string) {
   return s
     .toLowerCase()
     .normalize('NFD')
@@ -19,71 +41,188 @@ function normalize(s: string) {
     .trim();
 }
 
-/** Wie gut passt der gefundene Titel zum gesuchten? Exakt > beginnt damit > enthält. */
-function titleScore(found: string | undefined, wanted: string) {
-  if (!found) return 0;
-  const f = normalize(found);
-  const w = normalize(wanted);
-  if (f === w) return 3;
-  if (f.startsWith(w)) return 2;
-  if (f.includes(w)) return 1;
-  return 0;
+function levenshtein(a: string, b: string) {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
 }
 
-async function fromOpenLibrary(title: string, author: string, signal?: AbortSignal): Promise<Candidate[]> {
-  const params = new URLSearchParams({ title, limit: '20', lang: 'de', fields: 'title,cover_i,language' });
-  if (author) params.set('author', author);
-  const res = await fetch(`https://openlibrary.org/search.json?${params}`, { signal });
+/** Ähnlichkeit 0–1 (1 = gleich) nach Normalisierung. */
+export function similarity(a: string, b: string) {
+  const x = normalize(a);
+  const y = normalize(b);
+  if (!x && !y) return 1;
+  return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
+}
+
+/** Titel ohne Zusätze wie „. ( Ab 12 J.).“ oder „: Roman“ */
+function cleanTitle(title: string) {
+  return title
+    .replace(/\s*\(.*?\)\s*/g, ' ')
+    .replace(/\s*[:;/].*$/, '')
+    .replace(/[\s.,]+$/, '')
+    .trim();
+}
+
+/** Artikel am Anfang weglassen: „Die Reise …“ ≙ „Reise …“ */
+function stripArticle(title: string) {
+  return normalize(title).replace(/^(der|die|das|ein|eine|the|a|an|le|la|les|l) /, '');
+}
+
+function titleMatch(found: string, wanted: string) {
+  const sim = Math.max(
+    similarity(found, wanted),
+    similarity(cleanTitle(found), wanted),
+    similarity(stripArticle(cleanTitle(found)), stripArticle(wanted)),
+  );
+  // „Der Steppenwolf: Roman“ passt auch, wenn der Anfang stimmt
+  return normalize(found).startsWith(normalize(wanted)) ? Math.max(sim, 0.95) : sim;
+}
+
+/** Sind alle Wörter von `part` ganze Wörter in `full`? („Kafka“ in „Franz Kafka“, nicht „Vern“ in „Verne“) */
+function wordsContained(part: string, full: string) {
+  const words = normalize(full).split(' ');
+  const p = normalize(part).split(' ').filter(Boolean);
+  return p.length > 0 && p.every((w) => words.includes(w));
+}
+
+function authorMatch(found: string[], wanted: string) {
+  if (!wanted.trim()) return 1;
+  let best = 0;
+  for (const name of found) {
+    const partial = wordsContained(wanted, name) || wordsContained(name, wanted) ? 0.95 : 0;
+    best = Math.max(best, similarity(name, wanted), partial);
+  }
+  return best;
+}
+
+// ---------- Quellen ----------
+
+type OlDoc = { title?: string; author_name?: string[]; cover_i?: number; language?: string[] };
+
+async function openLibrary(params: Record<string, string>, signal?: AbortSignal): Promise<Hit[]> {
+  const p = new URLSearchParams({ limit: '40', lang: 'de', fields: 'title,author_name,cover_i,language', ...params });
+  const res = await fetch(`https://openlibrary.org/search.json?${p}`, { signal });
   if (!res.ok) return [];
-  const data = (await res.json()) as { docs?: { title?: string; cover_i?: number; language?: string[] }[] };
+  const data = (await res.json()) as { docs?: OlDoc[] };
   return (data.docs ?? [])
-    .filter((d) => typeof d.cover_i === 'number' && d.cover_i > 0)
-    .map((d, i) => ({
-      url: `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`,
-      score:
-        titleScore(d.title, title) * 10 +
-        (d.language?.length === 1 && d.language[0] === 'ger' ? 3 : 0) -
-        i * 0.1, // Originalreihenfolge als Gleichstand-Brecher
+    .filter((d) => d.title)
+    .map((d) => ({
+      title: d.title!,
+      authors: d.author_name ?? [],
+      coverUrl: d.cover_i && d.cover_i > 0 ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : null,
+      german: d.language?.length === 1 && d.language[0] === 'ger',
+      penalty: 0,
     }));
 }
 
-async function fromGoogleBooks(title: string, author: string, signal?: AbortSignal): Promise<Candidate[]> {
+async function googleBooks(title: string, author: string, signal?: AbortSignal): Promise<Hit[]> {
   let q = `intitle:${title}`;
   if (author) q += `+inauthor:${author}`;
-  const params = new URLSearchParams({ q, maxResults: '15', printType: 'books' });
-  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${params}`, { signal });
+  const p = new URLSearchParams({ q, maxResults: '15', printType: 'books' });
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${p}`, { signal });
   if (!res.ok) return [];
   const data = (await res.json()) as {
     items?: {
       volumeInfo?: {
         title?: string;
+        authors?: string[];
         language?: string;
         imageLinks?: { thumbnail?: string; smallThumbnail?: string };
       };
     }[];
   };
-  return (data.items ?? []).flatMap((item, i) => {
+  return (data.items ?? []).flatMap((item) => {
     const v = item.volumeInfo;
-    const link = v?.imageLinks?.thumbnail ?? v?.imageLinks?.smallThumbnail;
-    if (!link) return [];
+    if (!v?.title) return [];
+    const link = v.imageLinks?.thumbnail ?? v.imageLinks?.smallThumbnail;
     return [
       {
-        url: link.replace(/^http:/, 'https:').replace('&edge=curl', ''),
-        // Google-Bilder sind kleiner → leicht hinter gleich guten Open-Library-Treffern
-        score: titleScore(v?.title, title) * 10 + (v?.language === 'de' ? 3 : 0) - 1 - i * 0.1,
+        title: v.title,
+        authors: v.authors ?? [],
+        coverUrl: link ? link.replace(/^http:/, 'https:').replace('&edge=curl', '') : null,
+        german: v.language === 'de',
+        penalty: 0.5,
       },
     ];
   });
 }
 
-/** Liefert eine Liste möglicher Cover-URLs (beste zuerst). Leere Liste = nichts gefunden. */
-export async function findCovers(title: string, author: string, signal?: AbortSignal): Promise<string[]> {
+/** Wichtige Wörter des Titels (ohne „die“, „zu“, „der“ …) – macht die Suche tolerant für kleine Wörter. */
+function keywords(title: string) {
+  return normalize(title)
+    .split(' ')
+    .filter((w) => w.length >= 4);
+}
+
+// ---------- Suche ----------
+
+export async function searchBook(title: string, author: string, signal?: AbortSignal): Promise<SearchResult> {
   const t = title.trim();
   const a = author.trim();
-  if (t.length < 2) return [];
+  if (t.length < 2) return { covers: [], suggestion: null };
 
-  const results = await Promise.allSettled([fromOpenLibrary(t, a, signal), fromGoogleBooks(t, a, signal)]);
-  const all = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-  all.sort((x, y) => y.score - x.score);
-  return [...new Set(all.map((c) => c.url))].slice(0, MAX_RESULTS);
+  const kw = keywords(t);
+  const requests: Promise<Hit[]>[] = [
+    // 1. genaue Suche nach Titel (+ Autor)
+    openLibrary(a ? { title: t, author: a } : { title: t }, signal),
+    // 2. nur wichtige Titelwörter – findet Treffer trotz Fehler in kleinen Wörtern oder im Autor
+    kw.length ? openLibrary({ q: kw.join(' ') }, signal) : Promise.resolve([]),
+    // 3. alle Werke des Autors – findet Treffer trotz Tippfehler im Titel
+    a ? openLibrary({ author: a, limit: '100', sort: 'editions' }, signal) : Promise.resolve([]),
+    googleBooks(t, a, signal),
+  ];
+  const settled = await Promise.allSettled(requests);
+  const hits = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+
+  const scored = hits
+    .map((h) => ({ ...h, tSim: titleMatch(h.title, t), aSim: authorMatch(h.authors, a) }))
+    .filter((h) => h.tSim >= SUGGEST_THRESHOLD && h.aSim >= 0.8);
+
+  // Cover: passende Treffer, beste zuerst (deutsche Ausgaben bevorzugt)
+  const covers = scored
+    .filter((h) => h.coverUrl)
+    .map((h, i) => ({ url: h.coverUrl!, score: h.tSim * 10 + h.aSim * 3 + (h.german ? 2 : 0) - h.penalty - i * 0.01 }))
+    .sort((x, y) => y.score - x.score)
+    .map((c) => c.url);
+
+  return { covers: [...new Set(covers)].slice(0, MAX_RESULTS), suggestion: makeSuggestion(scored, t, a) };
+}
+
+function makeSuggestion(
+  hits: (Hit & { tSim: number; aSim: number })[],
+  title: string,
+  author: string,
+): BookSuggestion | null {
+  const candidates = hits.filter((h) => h.aSim >= SUGGEST_THRESHOLD && h.authors.length > 0);
+  if (!candidates.length) return null;
+
+  // Bester Treffer: ähnlichster bereinigter Titel, dann Autor, dann deutsche Ausgabe
+  const best = candidates
+    .map((h) => ({ ...h, clean: cleanTitle(h.title), cleanSim: similarity(cleanTitle(h.title), title) }))
+    .sort((x, y) => y.cleanSim - x.cleanSim || y.aSim - x.aSim || Number(y.german) - Number(x.german))[0];
+
+  if (best.cleanSim < SUGGEST_THRESHOLD) return null;
+
+  const bestAuthor = author
+    ? best.authors.reduce((p, c) => (similarity(c, author) > similarity(p, author) ? c : p))
+    : best.authors[0];
+
+  const sameTitle = normalize(best.clean) === normalize(title);
+  const sameAuthor = !author || wordsContained(author, bestAuthor);
+  if (sameTitle && sameAuthor) return null;
+
+  return { title: best.clean, author: author && sameAuthor ? author : bestAuthor };
+}
+
+/** Nur die Cover (für die Hintergrundsuche im Speicher). */
+export async function findCovers(title: string, author: string, signal?: AbortSignal): Promise<string[]> {
+  return (await searchBook(title, author, signal)).covers;
 }

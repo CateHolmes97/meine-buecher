@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { CoverPicker } from '@/components/CoverPicker';
-import { findCovers } from '@/lib/covers';
+import { searchBook, type BookSuggestion } from '@/lib/covers';
 import { StarRating } from '@/components/StarRating';
 import { StatusPicker } from '@/components/StatusPicker';
 import { colors } from '@/lib/theme';
@@ -24,6 +24,17 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
   const [coverUrl, setCoverUrl] = useState<string | null | undefined>(initial?.coverUrl);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
+  const [suggestion, setSuggestion] = useState<BookSuggestion | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const suggestionKey = suggestion ? `${suggestion.title}|${suggestion.author}` : '';
+  const showSuggestion = !!suggestion && !dismissed.includes(suggestionKey);
+
+  const acceptSuggestion = () => {
+    if (!suggestion) return;
+    setTitle(suggestion.title);
+    setAuthor(suggestion.author);
+    setSuggestion(null);
+  };
 
   // Neues Buch: gefundenes Cover automatisch übernehmen, bis selbst eins gewählt wurde.
   // Bestehendes Buch: erst automatisch wechseln, wenn Titel/Autor geändert werden.
@@ -46,13 +57,16 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
     const controller = new AbortController();
     setSearching(true);
     const timer = setTimeout(() => {
-      findCovers(title, author, controller.signal)
-        .then((urls) => {
-          setCandidates(urls);
-          if (autoPick.current) setCoverUrl(urls[0] ?? null);
+      searchBook(title, author, controller.signal)
+        .then(({ covers, suggestion }) => {
+          setCandidates(covers);
+          setSuggestion(suggestion);
+          if (autoPick.current) setCoverUrl(covers[0] ?? null);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setCandidates([]);
+          if (controller.signal.aborted) return;
+          setCandidates([]);
+          setSuggestion(null);
         })
         .finally(() => {
           if (!controller.signal.aborted) setSearching(false);
@@ -97,6 +111,32 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
           searching={searching}
           onPick={pickCover}
         />
+
+        {showSuggestion && suggestion && (
+          <View style={styles.suggestion} accessibilityRole="alert">
+            <Text style={styles.suggestionText}>
+              Meinten Sie vielleicht <Text style={styles.suggestionStrong}>„{suggestion.title}“</Text>
+              {suggestion.author ? (
+                <>
+                  {' '}von <Text style={styles.suggestionStrong}>{suggestion.author}</Text>
+                </>
+              ) : null}
+              ?
+            </Text>
+            <View style={styles.suggestionButtons}>
+              <Pressable
+                onPress={() => setDismissed((d) => [...d, suggestionKey])}
+                style={styles.suggestionNo}
+                accessibilityRole="button"
+              >
+                <Text style={styles.suggestionNoText}>Nein</Text>
+              </Pressable>
+              <Pressable onPress={acceptSuggestion} style={styles.suggestionYes} accessibilityRole="button">
+                <Text style={styles.suggestionYesText}>Ja, übernehmen</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         <Field label="Titel *">
           <TextInput
@@ -178,6 +218,21 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   notes: { minHeight: 120 },
+  suggestion: {
+    backgroundColor: '#FFF6E5',
+    borderColor: '#E8C98A',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    gap: 12,
+  },
+  suggestionText: { fontSize: 16, color: colors.text, lineHeight: 22 },
+  suggestionStrong: { fontWeight: '700' },
+  suggestionButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  suggestionNo: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  suggestionNoText: { color: colors.muted, fontSize: 15, fontWeight: '500' },
+  suggestionYes: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: colors.accent },
+  suggestionYesText: { color: colors.accentText, fontSize: 15, fontWeight: '600' },
   button: {
     backgroundColor: colors.accent,
     borderRadius: 12,
