@@ -37,7 +37,15 @@ npm run typecheck
 npx expo-doctor
 ```
 
-## Als Web-App aufs iPhone (kostenlos, ohne Apple-Konto)
+## Web-App: https://cateholmes97.github.io/meine-buecher/
+
+Die App wird bei jedem Push auf `master` automatisch über GitHub Actions gebaut und auf
+GitHub Pages veröffentlicht (`.github/workflows/pages.yml`). Nach 2–3 Minuten ist die neue
+Version online.
+
+Auf dem iPhone: Adresse in **Safari** öffnen → Teilen-Symbol → **Zum Home-Bildschirm**.
+
+## Alternative: Expo Hosting
 
 Die App lässt sich als Web-App (PWA) über Expo Hosting veröffentlichen und dann
 in Safari zum Home-Bildschirm hinzufügen – mit eigenem Symbol und ohne Browserleiste.
