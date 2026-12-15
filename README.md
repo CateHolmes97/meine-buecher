@@ -1,0 +1,53 @@
+# Bücher
+
+iPhone-App zum Verwalten der eigenen Bücher, gebaut mit Expo (React Native) und Expo Router.
+
+## Funktionen
+
+- Bücher mit Titel, Autor:in, Status, 1–5 Sternen und Notizen erfassen
+- Status: **Lese ich**, **Gelesen**, **Wunschliste**, oben in der Liste filterbar
+- Bücher bearbeiten und löschen
+- Daten bleiben lokal auf dem Gerät gespeichert (`expo-sqlite/kv-store`, im Web `localStorage`)
+
+## Auf dem iPhone testen (ohne Mac)
+
+1. Auf dem iPhone die App **Expo Go** aus dem App Store installieren.
+2. Am PC im Projektordner starten:
+   ```powershell
+   npx expo start
+   ```
+3. Den angezeigten QR-Code mit der iPhone-Kamera scannen. Die App öffnet sich in Expo Go.
+   PC und iPhone müssen im selben WLAN sein. Wenn das nicht klappt: `npx expo start --tunnel`.
+
+## Im Browser ansehen
+
+```powershell
+npx expo start --web
+```
+
+## Prüfen
+
+```powershell
+npm run typecheck
+npx expo-doctor
+```
+
+## Für den App Store bauen
+
+Das geht ohne Mac über EAS Build in der Cloud. Dafür brauchst du ein Apple-Developer-Konto (99 $/Jahr):
+
+```powershell
+npx eas-cli@latest build --platform ios
+```
+
+## Projektaufbau
+
+```
+src/app/            Bildschirme (Expo Router)
+  _layout.tsx       Navigation
+  index.tsx         Bücherliste mit Filter
+  book/new.tsx      Neues Buch (Modal)
+  book/[id].tsx     Buch bearbeiten / löschen
+src/components/     BookForm, StarRating, StatusPicker
+src/lib/            Datenspeicher, Typen, Farben
+```

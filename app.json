@@ -1,13 +1,15 @@
 {
   "expo": {
-    "name": "buecher-tmp",
-    "slug": "buecher-tmp",
+    "name": "Bücher",
+    "slug": "buecher",
+    "scheme": "buecher",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.buecher.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -20,6 +22,14 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-sqlite"
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
