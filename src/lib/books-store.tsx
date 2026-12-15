@@ -4,10 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 
+import { findCovers } from './covers';
 import { storage as Storage } from './storage';
 import type { Book, BookInput } from './types';
 
@@ -45,6 +47,26 @@ export function BooksProvider({ children }: { children: ReactNode }) {
     Storage.setItem(STORAGE_KEY, JSON.stringify(books)).catch((e) =>
       console.warn('Bücher konnten nicht gespeichert werden', e),
     );
+  }, [books, loaded]);
+
+  // Für Bücher ohne gesuchtes Cover (coverUrl === undefined) automatisch eins suchen.
+  const lookingUp = useRef(new Set<string>());
+  useEffect(() => {
+    if (!loaded) return;
+    for (const book of books) {
+      if (book.coverUrl !== undefined || lookingUp.current.has(book.id)) continue;
+      lookingUp.current.add(book.id);
+      findCovers(book.title, book.author)
+        .then((urls) => urls[0] ?? null)
+        .catch(() => undefined) // offline o. ä.: später erneut versuchen
+        .then((coverUrl) => {
+          lookingUp.current.delete(book.id);
+          if (coverUrl === undefined) return;
+          setBooks((prev) =>
+            prev.map((b) => (b.id === book.id && b.coverUrl === undefined ? { ...b, coverUrl } : b)),
+          );
+        });
+    }
   }, [books, loaded]);
 
   const addBook = useCallback((input: BookInput) => {

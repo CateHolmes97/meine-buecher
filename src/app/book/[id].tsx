@@ -1,8 +1,9 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BookForm } from '@/components/BookForm';
 import { useBooks } from '@/lib/books-store';
+import { goBack } from '@/lib/navigation';
 import { colors } from '@/lib/theme';
 
 export default function BookDetailScreen() {
@@ -23,7 +24,7 @@ export default function BookDetailScreen() {
   const confirmDelete = () => {
     const remove = () => {
       deleteBook(book.id);
-      router.back();
+      goBack();
     };
     const message = `„${book.title}“ wirklich löschen?`;
     if (Platform.OS === 'web') {
@@ -45,7 +46,7 @@ export default function BookDetailScreen() {
         submitLabel="Speichern"
         onSubmit={(input) => {
           updateBook(book.id, input);
-          router.back();
+          goBack();
         }}
         footer={
           <Pressable onPress={confirmDelete} style={styles.delete} accessibilityRole="button">

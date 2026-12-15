@@ -1,7 +1,6 @@
-import { router } from 'expo-router';
-
 import { BookForm } from '@/components/BookForm';
 import { useBooks } from '@/lib/books-store';
+import { goBack } from '@/lib/navigation';
 
 export default function NewBookScreen() {
   const { addBook } = useBooks();
@@ -11,7 +10,7 @@ export default function NewBookScreen() {
       submitLabel="Hinzufügen"
       onSubmit={(input) => {
         addBook(input);
-        router.back();
+        goBack();
       }}
     />
   );

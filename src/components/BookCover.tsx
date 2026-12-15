@@ -1,0 +1,163 @@
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useState } from 'react';
+import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+
+const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, "Times New Roman", serif' });
+
+/** Edle Farbpaare für gestaltete Ersatzcover: [oben, unten, Akzent] */
+const PALETTES: [string, string, string][] = [
+  ['#1E3A5F', '#0F1F33', '#D8B26E'], // Nachtblau & Gold
+  ['#6B1E2E', '#3A0E18', '#E8C98A'], // Bordeaux
+  ['#2F4F3A', '#18291E', '#D9C48F'], // Waldgrün
+  ['#3B2F5C', '#1D1733', '#E0B97A'], // Aubergine
+  ['#8A4B2A', '#4A2614', '#F2D7A6'], // Cognac
+  ['#24494F', '#0F2427', '#E6C88C'], // Petrol
+  ['#4A4A4A', '#1F1F1F', '#D4AF6A'], // Anthrazit
+  ['#7A2E1F', '#3E140C', '#F0C987'], // Ziegel
+];
+
+function hash(text: string) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+interface Props {
+  title: string;
+  author: string;
+  coverUrl?: string | null;
+  width: number;
+  style?: StyleProp<ViewStyle>;
+  children?: React.ReactNode;
+}
+
+export function BookCover({ title, author, coverUrl, width, style, children }: Props) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const height = Math.round(width * 1.5);
+  const showImage = !!coverUrl && coverUrl !== failedUrl;
+
+  return (
+    <View style={[styles.shadow, { width, height }, style]}>
+      <View style={[styles.cover, { width, height }]}>
+        {/* Gestaltetes Cover liegt immer darunter: sichtbar beim Laden oder wenn es kein Bild gibt */}
+        <DesignedCover title={title} author={author} width={width} />
+        {showImage && (
+          <Image
+            source={{ uri: coverUrl }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            transition={300}
+            cachePolicy="disk"
+            onError={() => setFailedUrl(coverUrl)}
+            accessibilityLabel={`Cover von ${title}`}
+          />
+        )}
+
+        {/* Buchrücken: dunkle Kante links mit feiner Lichtkante */}
+        <LinearGradient
+          colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.12)', 'rgba(255,255,255,0.10)', 'rgba(0,0,0,0)']}
+          locations={[0, 0.45, 0.6, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.spine, { width: Math.max(8, width * 0.09) }]}
+          pointerEvents="none"
+        />
+        {/* Leichter Glanz über dem Einband */}
+        <LinearGradient
+          colors={['rgba(255,255,255,0.14)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.10)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+        {children}
+      </View>
+    </View>
+  );
+}
+
+function DesignedCover({ title, author, width }: { title: string; author: string; width: number }) {
+  const [top, bottom, accent] = PALETTES[hash(title + author) % PALETTES.length];
+  const inset = width * 0.07;
+  // Schrift so wählen, dass das längste Wort in eine Zeile passt (keine Trennung mitten im Wort)
+  const innerWidth = width - inset * 2 - width * 0.05 - 14;
+  const longestWord = Math.max(4, ...title.split(/\s+/).map((w) => w.length));
+  const titleSize = Math.max(6, Math.min(width * 0.12, 30, innerWidth / (longestWord * 0.72)));
+
+  if (width < 80) {
+    // Mini-Vorschau: nur Farbe, Rahmen und Initiale
+    return (
+      <LinearGradient colors={[top, bottom]} style={[StyleSheet.absoluteFill, styles.mini]}>
+        <View style={[styles.frame, { top: 4, bottom: 4, left: 6, right: 4, borderColor: accent }]} />
+        <Text style={[styles.title, { color: accent, fontSize: width * 0.45 }]}>
+          {(title.trim()[0] ?? '?').toUpperCase()}
+        </Text>
+      </LinearGradient>
+    );
+  }
+
+  return (
+    <LinearGradient colors={[top, bottom]} style={StyleSheet.absoluteFill}>
+      <View
+        style={[
+          styles.frame,
+          { top: inset, bottom: inset, left: inset + width * 0.05, right: inset, borderColor: accent },
+        ]}
+      >
+        <Text style={[styles.ornament, { color: accent, fontSize: titleSize * 0.8 }]}>❦</Text>
+        <Text
+          style={[styles.title, { color: '#FBF6EC', fontSize: titleSize, lineHeight: titleSize * 1.2 }]}
+          numberOfLines={5}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+        >
+          {title || 'Ohne Titel'}
+        </Text>
+        <View style={[styles.rule, { backgroundColor: accent }]} />
+        {author ? (
+          <Text
+            style={[styles.author, { color: accent, fontSize: Math.max(8, titleSize * 0.5) }]}
+            numberOfLines={2}
+          >
+            {author.toUpperCase()}
+          </Text>
+        ) : null}
+      </View>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  shadow: {
+    borderRadius: 4,
+    backgroundColor: '#fff',
+    shadowColor: '#3A2A1A',
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    shadowOffset: { width: 2, height: 4 },
+    elevation: 6,
+  },
+  cover: {
+    borderTopLeftRadius: 2,
+    borderBottomLeftRadius: 2,
+    borderTopRightRadius: 5,
+    borderBottomRightRadius: 5,
+    overflow: 'hidden',
+    backgroundColor: '#ddd',
+  },
+  spine: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  frame: {
+    position: 'absolute',
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    gap: 6,
+  },
+  mini: { alignItems: 'center', justifyContent: 'center' },
+  ornament: { opacity: 0.9 },
+  title: { fontFamily: SERIF, textAlign: 'center', fontWeight: '600' },
+  rule: { width: '30%', height: 1, opacity: 0.8 },
+  author: { fontFamily: SERIF, textAlign: 'center', letterSpacing: 1.5 },
+});

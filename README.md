@@ -7,6 +7,8 @@ iPhone-App zum Verwalten der eigenen Bücher, gebaut mit Expo (React Native) und
 - Bücher mit Titel, Autor:in, Status, 1–5 Sternen und Notizen erfassen
 - Status: **Lese ich**, **Gelesen**, **Wunschliste**, oben in der Liste filterbar
 - Bücher bearbeiten und löschen
+- Bücherregal-Ansicht mit Covern; Cover werden automatisch über Open Library und Google Books gesucht
+  (bis zu 8 Vorschläge zur Auswahl). Ohne Treffer wird ein eigenes Cover gestaltet.
 - Daten bleiben lokal auf dem Gerät gespeichert (`expo-sqlite/kv-store`, im Web `localStorage`)
 
 ## Auf dem iPhone testen (ohne Mac)

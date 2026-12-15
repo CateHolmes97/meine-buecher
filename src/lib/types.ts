@@ -8,6 +8,11 @@ export interface Book {
   /** 0 = nicht bewertet, sonst 1–5 Sterne */
   rating: number;
   notes: string;
+  /**
+   * URL des Covers.
+   * undefined = noch nicht gesucht, null = bewusst/kein Cover → gestaltetes Ersatzcover.
+   */
+  coverUrl?: string | null;
   addedAt: string;
 }
 

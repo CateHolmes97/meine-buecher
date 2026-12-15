@@ -1,22 +1,37 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { Link, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { StarRating } from '@/components/StarRating';
+import { BookCover } from '@/components/BookCover';
 import { useBooks } from '@/lib/books-store';
 import { colors } from '@/lib/theme';
 import { STATUS_LABELS, STATUS_ORDER, type Book, type BookStatus } from '@/lib/types';
 
 type Filter = 'all' | BookStatus;
 
+const H_PADDING = 20;
+const GAP = 18;
+
 export default function LibraryScreen() {
   const { books, loaded } = useBooks();
   const [filter, setFilter] = useState<Filter>('all');
+  const { width } = useWindowDimensions();
+
+  // 3 Bücher pro Regalbrett auf dem iPhone, mehr auf breiten Bildschirmen
+  const columns = Math.max(3, Math.min(6, Math.floor((Math.min(width, 1000) - H_PADDING * 2) / 140)));
+  const coverWidth = Math.floor((Math.min(width, 1000) - H_PADDING * 2 - GAP * (columns - 1)) / columns);
 
   const visible = useMemo(
     () => (filter === 'all' ? books : books.filter((b) => b.status === filter)),
     [books, filter],
   );
+
+  const rows = useMemo(() => {
+    const r: Book[][] = [];
+    for (let i = 0; i < visible.length; i += columns) r.push(visible.slice(i, i + columns));
+    return r;
+  }, [visible, columns]);
 
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { all: books.length, reading: 0, read: 0, wishlist: 0 };
@@ -61,11 +76,17 @@ export default function LibraryScreen() {
         <ActivityIndicator style={{ marginTop: 40 }} color={colors.accent} />
       ) : (
         <FlatList
-          data={visible}
-          keyExtractor={(b) => b.id}
+          data={rows}
+          keyExtractor={(row) => row.map((b) => b.id).join('|')}
           contentContainerStyle={styles.list}
           contentInsetAdjustmentBehavior="automatic"
-          renderItem={({ item }) => <BookRow book={item} />}
+          renderItem={({ item }) => (
+            <Shelf>
+              {item.map((book) => (
+                <BookTile key={book.id} book={book} width={coverWidth} />
+              ))}
+            </Shelf>
+          )}
           ListEmptyComponent={<EmptyState hasBooks={books.length > 0} />}
         />
       )}
@@ -73,21 +94,23 @@ export default function LibraryScreen() {
   );
 }
 
-function BookRow({ book }: { book: Book }) {
+function Shelf({ children }: { children: React.ReactNode }) {
+  return (
+    <View style={styles.shelf}>
+      <View style={styles.shelfBooks}>{children}</View>
+      <LinearGradient colors={['#B98A5E', '#8C603B']} style={styles.board} />
+      <LinearGradient colors={['rgba(60,35,15,0.25)', 'rgba(60,35,15,0)']} style={styles.boardShadow} />
+    </View>
+  );
+}
+
+function BookTile({ book, width }: { book: Book; width: number }) {
   return (
     <Link href={{ pathname: '/book/[id]', params: { id: book.id } }} asChild>
-      <Pressable style={styles.card}>
-        <View style={[styles.spine, { backgroundColor: colors.status[book.status] }]} />
-        <View style={styles.cardBody}>
-          <Text style={styles.title} numberOfLines={2}>
-            {book.title}
-          </Text>
-          {book.author ? <Text style={styles.author}>{book.author}</Text> : null}
-          <View style={styles.meta}>
-            <Text style={[styles.badge, { color: colors.status[book.status] }]}>{STATUS_LABELS[book.status]}</Text>
-            {book.rating > 0 ? <StarRating value={book.rating} size={14} /> : null}
-          </View>
-        </View>
+      <Pressable style={{ width }} accessibilityLabel={`${book.title}, ${STATUS_LABELS[book.status]}`}>
+        <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} width={width}>
+          <View style={[styles.statusDot, { backgroundColor: colors.status[book.status] }]} />
+        </BookCover>
       </Pressable>
     </Link>
   );
@@ -97,8 +120,12 @@ function EmptyState({ hasBooks }: { hasBooks: boolean }) {
   return (
     <View style={styles.empty}>
       <Text style={styles.emptyIcon}>📚</Text>
-      <Text style={styles.emptyTitle}>{hasBooks ? 'Keine Bücher in dieser Liste' : 'Noch keine Bücher'}</Text>
-      {!hasBooks && <Text style={styles.emptyText}>Tippe oben rechts auf ＋, um dein erstes Buch hinzuzufügen.</Text>}
+      <Text style={styles.emptyTitle}>{hasBooks ? 'Keine Bücher in dieser Liste' : 'Dein Regal ist noch leer'}</Text>
+      {!hasBooks && (
+        <Text style={styles.emptyText}>
+          Tippe oben rechts auf ＋. Das passende Cover wird automatisch gesucht.
+        </Text>
+      )}
     </View>
   );
 }
@@ -118,21 +145,30 @@ const styles = StyleSheet.create({
   filterActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   filterText: { color: colors.text, fontSize: 14 },
   filterTextActive: { color: colors.accentText, fontWeight: '600' },
-  list: { padding: 16, gap: 10, flexGrow: 1 },
-  card: {
-    flexDirection: 'row',
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+  list: { paddingTop: 20, paddingBottom: 40, flexGrow: 1 },
+  shelf: { marginBottom: 28, width: '100%', maxWidth: 1000, alignSelf: 'center' },
+  shelfBooks: { flexDirection: 'row', gap: GAP, paddingHorizontal: H_PADDING, alignItems: 'flex-end' },
+  board: {
+    height: 12,
+    marginTop: -2,
+    marginHorizontal: 8,
+    borderRadius: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
   },
-  spine: { width: 6 },
-  cardBody: { flex: 1, padding: 14, gap: 4 },
-  title: { fontSize: 17, fontWeight: '600', color: colors.text },
-  author: { fontSize: 15, color: colors.muted },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
-  badge: { fontSize: 13, fontWeight: '600' },
+  boardShadow: { height: 10, marginHorizontal: 12 },
+  statusDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#fff',
+  },
   empty: { alignItems: 'center', marginTop: 80, paddingHorizontal: 32, gap: 8 },
   emptyIcon: { fontSize: 48 },
   emptyTitle: { fontSize: 18, fontWeight: '600', color: colors.text },

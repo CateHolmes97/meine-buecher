@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { CoverPicker } from '@/components/CoverPicker';
+import { findCovers } from '@/lib/covers';
 import { StarRating } from '@/components/StarRating';
 import { StatusPicker } from '@/components/StatusPicker';
 import { colors } from '@/lib/theme';
@@ -19,17 +21,83 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
   const [status, setStatus] = useState(initial?.status ?? 'wishlist');
   const [rating, setRating] = useState(initial?.rating ?? 0);
   const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [coverUrl, setCoverUrl] = useState<string | null | undefined>(initial?.coverUrl);
+  const [candidates, setCandidates] = useState<string[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // Neues Buch: gefundenes Cover automatisch übernehmen, bis selbst eins gewählt wurde.
+  // Bestehendes Buch: erst automatisch wechseln, wenn Titel/Autor geändert werden.
+  const autoPick = useRef(initial?.coverUrl === undefined);
+  const firstSearch = useRef(true);
+
+  useEffect(() => {
+    if (firstSearch.current) {
+      firstSearch.current = false;
+    } else if (initial) {
+      autoPick.current = true;
+    }
+
+    if (title.trim().length < 2) {
+      setCandidates([]);
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = setTimeout(() => {
+      findCovers(title, author, controller.signal)
+        .then((urls) => {
+          setCandidates(urls);
+          if (autoPick.current) setCoverUrl(urls[0] ?? null);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setCandidates([]);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 600);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title, author]);
+
+  const pickCover = (url: string | null) => {
+    autoPick.current = false;
+    setCoverUrl(url);
+  };
 
   const canSubmit = title.trim().length > 0;
 
   const submit = () => {
     if (!canSubmit) return;
-    onSubmit({ title: title.trim(), author: author.trim(), status, rating, notes: notes.trim() });
+    onSubmit({
+      title: title.trim(),
+      author: author.trim(),
+      status,
+      rating,
+      notes: notes.trim(),
+      // Noch während der Suche gespeichert? Dann sucht der Speicher im Hintergrund weiter.
+      coverUrl: searching && autoPick.current ? undefined : coverUrl,
+    });
   };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <CoverPicker
+          title={title}
+          author={author}
+          coverUrl={coverUrl}
+          candidates={candidates}
+          searching={searching}
+          onPick={pickCover}
+        />
+
         <Field label="Titel *">
           <TextInput
             style={styles.input}
