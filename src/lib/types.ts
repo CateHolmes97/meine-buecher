@@ -13,6 +13,8 @@ export interface Book {
    * undefined = noch nicht gesucht, null = bewusst/kein Cover → gestaltetes Ersatzcover.
    */
   coverUrl?: string | null;
+  /** ISBN, falls per Barcode gescannt oder eingegeben */
+  isbn?: string;
   addedAt: string;
 }
 

@@ -1,17 +1,55 @@
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+
 import { BookForm } from '@/components/BookForm';
+import { IsbnScanner } from '@/components/IsbnScanner';
 import { useBooks } from '@/lib/books-store';
 import { goBack } from '@/lib/navigation';
+import type { BookInput } from '@/lib/types';
 
 export default function NewBookScreen() {
   const { addBook } = useBooks();
+  // /book/new?scan=1 öffnet direkt den Scanner (Barcode-Knopf in der Bücherliste)
+  const { scan } = useLocalSearchParams<{ scan?: string }>();
+  const [scanning, setScanning] = useState(scan === '1');
+  // Vorbefüllung aus dem Scan; `version` erzwingt ein neues Formular mit den Daten
+  const [prefill, setPrefill] = useState<{ version: number; data?: Partial<BookInput> }>({ version: 0 });
+
+  if (scanning) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Barcode scannen' }} />
+        <IsbnScanner
+          onFound={(book) => {
+            setPrefill((p) => ({
+              version: p.version + 1,
+              data: { title: book.title, author: book.author, isbn: book.isbn, coverUrl: book.coverUrl ?? undefined },
+            }));
+            setScanning(false);
+          }}
+          onManual={(isbn) => {
+            setPrefill((p) => ({ version: p.version + 1, data: isbn ? { isbn } : undefined }));
+            setScanning(false);
+          }}
+          onCancel={() => (prefill.version === 0 && scan === '1' ? goBack() : setScanning(false))}
+        />
+      </>
+    );
+  }
 
   return (
-    <BookForm
-      submitLabel="Hinzufügen"
-      onSubmit={(input) => {
-        addBook(input);
-        goBack();
-      }}
-    />
+    <>
+      <Stack.Screen options={{ title: 'Neues Buch' }} />
+      <BookForm
+        key={prefill.version}
+        initial={prefill.data}
+        submitLabel="Hinzufügen"
+        onScan={() => setScanning(true)}
+        onSubmit={(input) => {
+          addBook(input);
+          goBack();
+        }}
+      />
+    </>
   );
 }

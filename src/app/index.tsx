@@ -44,11 +44,18 @@ export default function LibraryScreen() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <Link href="/book/new" asChild>
-              <Pressable hitSlop={10} accessibilityLabel="Buch hinzufügen">
-                <Text style={styles.addButton}>＋</Text>
-              </Pressable>
-            </Link>
+            <View style={styles.headerButtons}>
+              <Link href={{ pathname: '/book/new', params: { scan: '1' } }} asChild>
+                <Pressable hitSlop={10} accessibilityLabel="ISBN-Barcode scannen">
+                  <Text style={styles.scanButton}>▥</Text>
+                </Pressable>
+              </Link>
+              <Link href="/book/new" asChild>
+                <Pressable hitSlop={10} accessibilityLabel="Buch hinzufügen">
+                  <Text style={styles.addButton}>＋</Text>
+                </Pressable>
+              </Link>
+            </View>
           ),
         }}
       />
@@ -132,7 +139,9 @@ function EmptyState({ hasBooks }: { hasBooks: boolean }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 18 },
   addButton: { fontSize: 28, color: colors.accent, paddingHorizontal: 4 },
+  scanButton: { fontSize: 24, color: colors.accent, paddingHorizontal: 4 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   filter: {
     paddingHorizontal: 12,

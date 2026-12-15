@@ -9,6 +9,9 @@ iPhone-App zum Verwalten der eigenen Bücher, gebaut mit Expo (React Native) und
 - Bücher bearbeiten und löschen
 - Bücherregal-Ansicht mit Covern; Cover werden automatisch über Open Library und Google Books gesucht
   (bis zu 8 Vorschläge zur Auswahl). Ohne Treffer wird ein eigenes Cover gestaltet.
+- Tippfehler-Hilfe: „Meinten Sie vielleicht … von …?“ ab 90 % Ähnlichkeit
+- ISBN-Barcode-Scan mit der iPhone-Kamera (oder ISBN eintippen): Titel, Autor und Cover
+  werden über Open Library (ersatzweise Google Books) automatisch ausgefüllt
 - Daten bleiben lokal auf dem Gerät gespeichert (`expo-sqlite/kv-store`, im Web `localStorage`)
 
 ## Auf dem iPhone testen (ohne Mac)

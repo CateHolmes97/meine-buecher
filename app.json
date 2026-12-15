@@ -27,7 +27,15 @@
       "expo-router",
       "expo-status-bar",
       "expo-sqlite",
-      "expo-image"
+      "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Die Kamera wird verwendet, um den ISBN-Barcode eines Buches zu scannen.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

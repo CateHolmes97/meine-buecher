@@ -13,9 +13,11 @@ interface Props {
   submitLabel: string;
   onSubmit: (input: BookInput) => void;
   footer?: React.ReactNode;
+  /** Wenn gesetzt, erscheint oben ein Knopf zum Barcode-Scan */
+  onScan?: () => void;
 }
 
-export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
+export function BookForm({ initial, submitLabel, onSubmit, footer, onScan }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [author, setAuthor] = useState(initial?.author ?? '');
   const [status, setStatus] = useState(initial?.status ?? 'wishlist');
@@ -59,7 +61,9 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
     const timer = setTimeout(() => {
       searchBook(title, author, controller.signal)
         .then(({ covers, suggestion }) => {
-          setCandidates(covers);
+          // Das ursprüngliche Cover (z. B. aus dem Barcode-Scan) bleibt immer wählbar
+          const own = initial?.coverUrl;
+          setCandidates(own ? [own, ...covers.filter((c) => c !== own)] : covers);
           setSuggestion(suggestion);
           if (autoPick.current) setCoverUrl(covers[0] ?? null);
         })
@@ -97,12 +101,25 @@ export function BookForm({ initial, submitLabel, onSubmit, footer }: Props) {
       notes: notes.trim(),
       // Noch während der Suche gespeichert? Dann sucht der Speicher im Hintergrund weiter.
       coverUrl: searching && autoPick.current ? undefined : coverUrl,
+      isbn: initial?.isbn,
     });
   };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {onScan && (
+          <Pressable onPress={onScan} style={styles.scanButton} accessibilityRole="button">
+            <Text style={styles.scanIcon}>▥</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.scanTitle}>ISBN-Barcode scannen</Text>
+              <Text style={styles.scanText}>Titel, Autor und Cover werden automatisch ausgefüllt</Text>
+            </View>
+          </Pressable>
+        )}
+
+        {initial?.isbn ? <Text style={styles.isbn}>ISBN {initial.isbn}</Text> : null}
+
         <CoverPicker
           title={title}
           author={author}
@@ -218,6 +235,20 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   notes: { minHeight: 120 },
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: 12,
+    padding: 14,
+  },
+  scanIcon: { fontSize: 30, color: colors.accent },
+  scanTitle: { fontSize: 16, fontWeight: '600', color: colors.accent },
+  scanText: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  isbn: { textAlign: 'center', color: colors.muted, fontSize: 13, letterSpacing: 0.5 },
   suggestion: {
     backgroundColor: '#FFF6E5',
     borderColor: '#E8C98A',
