@@ -220,6 +220,13 @@ export interface IdentifiedFilm extends FilmSuggestion {
  */
 export async function identifyFilm(candidates: string[], signal?: AbortSignal): Promise<IdentifiedFilm[]> {
   const found = new Map<string, IdentifiedFilm & { score: number }>();
+  // Alle gelesenen Wörter: je mehr davon im Filmtitel stehen, desto wahrscheinlicher ist es der Film
+  // („Harry Potter“ + „und der Halbblutprinz“ → „Harry Potter und der Halbblutprinz“, nicht „… Anniversary“)
+  // Nur aussagekräftige Wörter (ab 4 Buchstaben, also ohne „und“, „der“, „the“), jedes nur einmal
+  const seenWords = new Set(
+    candidates.flatMap((c) => normalize(c).split(' ')).filter((w) => w.length >= 4),
+  );
+  const wordBonus = (title: string) => [...new Set(normalize(title).split(' '))].filter((w) => seenWords.has(w)).length;
   for (const candidate of candidates.slice(0, 5)) {
     const text = candidate.trim();
     if (text.length < 2) continue;
@@ -232,7 +239,7 @@ export async function identifyFilm(candidates: string[], signal?: AbortSignal): 
       const sim = Math.max(filmTitleMatch(h.title, text), filmTitleMatch(h.altTitle, text));
       if (sim < 0.75) return;
       const key = `${normalize(h.title)}|${h.year}`;
-      const score = sim * 10 - i * 0.1;
+      const score = sim * 10 + Math.max(wordBonus(h.title), wordBonus(h.altTitle)) * 2 - i * 0.1;
       if ((found.get(key)?.score ?? -1) >= score) return;
       found.set(key, { title: h.title, director: h.director, year: h.year, poster: h.poster, score });
     });

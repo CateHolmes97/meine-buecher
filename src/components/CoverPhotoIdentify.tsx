@@ -6,15 +6,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { ScanButton } from '@/components/form';
 import { identifyFilm, type IdentifiedFilm } from '@/lib/movies';
-import { OCR_AVAILABLE, recognizeTitleCandidates } from '@/lib/ocr';
+import { OCR_AVAILABLE, OCR_ROTATIONS, recognizeTitleCandidates } from '@/lib/ocr';
 import { colors } from '@/lib/theme';
 
 type State =
   | { kind: 'idle' }
-  | { kind: 'reading'; progress: number }
+  | { kind: 'reading'; progress: number; attempt: number }
   | { kind: 'searching' }
   | { kind: 'results'; films: IdentifiedFilm[] }
-  | { kind: 'none'; text: string }
+  /** text: bester Titel-Kandidat (kann leer sein), raw: alles Gelesene */
+  | { kind: 'none'; text: string; raw: string }
   | { kind: 'error'; message: string };
 
 interface Props {
@@ -41,19 +42,30 @@ export function CoverPhotoIdentify({ onPick, onUseText }: Props) {
     const ctrl = new AbortController();
     controller.current = ctrl;
     try {
-      setState({ kind: 'reading', progress: 0 });
-      const candidates = await recognizeTitleCandidates(picked.assets[0].uri, (p) =>
-        setState({ kind: 'reading', progress: p }),
-      );
-      if (ctrl.signal.aborted) return;
-      if (!candidates.length) {
-        setState({ kind: 'error', message: 'Auf dem Foto wurde kein Text erkannt. Versuche es mit mehr Licht und gerade gehalten.' });
-        return;
+      const uri = picked.assets[0].uri;
+      let firstCandidate = '';
+      let firstRaw = '';
+      // Erst normal lesen; findet das nichts, gedreht (Hüllenrücken steht hochkant)
+      for (const [i, rotation] of OCR_ROTATIONS.entries()) {
+        setState({ kind: 'reading', progress: 0, attempt: i + 1 });
+        const { candidates, rawText } = await recognizeTitleCandidates(
+          uri,
+          (p) => setState({ kind: 'reading', progress: p, attempt: i + 1 }),
+          rotation,
+        );
+        if (ctrl.signal.aborted) return;
+        firstCandidate ||= candidates[0] ?? '';
+        firstRaw ||= rawText;
+        if (!candidates.length) continue;
+        setState({ kind: 'searching' });
+        const films = await identifyFilm(candidates, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        if (films.length) {
+          setState({ kind: 'results', films });
+          return;
+        }
       }
-      setState({ kind: 'searching' });
-      const films = await identifyFilm(candidates, ctrl.signal);
-      if (ctrl.signal.aborted) return;
-      setState(films.length ? { kind: 'results', films } : { kind: 'none', text: candidates[0] });
+      setState({ kind: 'none', text: firstCandidate, raw: firstRaw });
     } catch (e) {
       if (!ctrl.signal.aborted) {
         setState({ kind: 'error', message: `Das hat nicht geklappt (${(e as Error).message}). Prüfe die Internetverbindung.` });
@@ -87,7 +99,8 @@ export function CoverPhotoIdentify({ onPick, onUseText }: Props) {
           <ActivityIndicator color={colors.accent} />
           <Text style={styles.statusText}>
             {state.kind === 'reading'
-              ? `Lese Text auf dem Foto … ${Math.round(state.progress * 100)} %`
+              ? `Lese Text auf dem Foto … ${Math.round(state.progress * 100)} %` +
+                (state.attempt > 1 ? ` (gedreht, Versuch ${state.attempt} von ${OCR_ROTATIONS.length})` : '')
               : 'Suche passenden Film …'}
           </Text>
           <Pressable onPress={reset} hitSlop={8}>
@@ -130,22 +143,34 @@ export function CoverPhotoIdentify({ onPick, onUseText }: Props) {
 
       {state.kind === 'none' && (
         <View style={styles.status}>
-          <Text style={styles.statusText}>Kein passender Film gefunden. Erkannt wurde:</Text>
-          <Text style={styles.recognized}>„{state.text}“</Text>
+          <Text style={styles.statusText}>Kein passender Film gefunden.</Text>
+          {state.text ? (
+            <Text style={styles.recognized}>Erkannt: „{state.text}“</Text>
+          ) : (
+            <Text style={styles.small}>
+              Der Schriftzug ließ sich nicht lesen{state.raw ? ` (gelesen: ${state.raw.slice(0, 60)})` : ''}.
+            </Text>
+          )}
+          <Text style={styles.tip}>
+            Tipp: Verzierte Titel-Schriften sind schwer zu lesen. Fotografiere den Hüllenrücken oder die
+            Rückseite – dort steht der Titel meist in normaler Schrift. Möglichst gerade, nah und ohne Spiegelung.
+          </Text>
           <View style={styles.row}>
             <Pressable onPress={reset} style={styles.secondary} accessibilityRole="button">
               <Text style={styles.secondaryText}>Neues Foto</Text>
             </Pressable>
-            <Pressable
-              onPress={() => {
-                onUseText(state.text);
-                setState({ kind: 'idle' });
-              }}
-              style={styles.primary}
-              accessibilityRole="button"
-            >
-              <Text style={styles.primaryText}>Als Titel übernehmen</Text>
-            </Pressable>
+            {state.text ? (
+              <Pressable
+                onPress={() => {
+                  onUseText(state.text);
+                  setState({ kind: 'idle' });
+                }}
+                style={styles.primary}
+                accessibilityRole="button"
+              >
+                <Text style={styles.primaryText}>Als Titel übernehmen</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       )}
@@ -176,6 +201,8 @@ const styles = StyleSheet.create({
   },
   statusText: { color: colors.text, fontSize: 15, textAlign: 'center' },
   recognized: { color: colors.text, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  small: { color: colors.muted, fontSize: 13, textAlign: 'center' },
+  tip: { color: colors.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
   results: { gap: 8 },
   heading: { fontSize: 13, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5 },
   result: {
