@@ -27,7 +27,12 @@ export default function FilmsScreen() {
       <Tabs.Screen
         options={{
           headerRight: () => (
-            <HeaderButtons addHref="/film/new" addLabel="Film hinzufügen" />
+            <HeaderButtons
+              scanHref={{ pathname: '/film/new', params: { scan: '1' } }}
+              addHref="/film/new"
+              scanLabel="DVD-Barcode scannen"
+              addLabel="Film hinzufügen"
+            />
           ),
         }}
       />
@@ -40,7 +45,7 @@ export default function FilmsScreen() {
         emptyIcon="🎬"
         emptyFiltered="Keine Filme in dieser Liste"
         emptyTitle="Noch keine Filme im Regal"
-        emptyText="Tippe oben rechts auf ＋. Regie, Jahr und Filmplakat werden automatisch gesucht."
+        emptyText="Tippe oben rechts auf ＋, scanne den Barcode oder fotografiere das Cover. Regie, Jahr und Filmplakat werden automatisch gesucht."
       />
     </>
   );

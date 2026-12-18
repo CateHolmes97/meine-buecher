@@ -47,6 +47,8 @@ export interface Film {
   notes: string;
   /** Poster/Cover. undefined = noch nicht gesucht, null = gestaltetes Ersatzcover */
   coverUrl?: string | null;
+  /** EAN-Barcode der DVD/Blu-ray, falls gescannt */
+  ean?: string;
   addedAt: string;
 }
 

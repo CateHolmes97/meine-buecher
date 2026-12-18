@@ -210,6 +210,39 @@ function makeSuggestion(hits: (Hit & { tSim: number; dSim: number; i: number })[
   return { title: best.title, director: sameDirector ? director : best.director, year: best.year };
 }
 
+export interface IdentifiedFilm extends FilmSuggestion {
+  poster: string | null;
+}
+
+/**
+ * Findet Filme zu unsicheren Texten (Texterkennung eines Covers, Produktname zu einem Barcode).
+ * Jeder Kandidat wird gesucht; Ergebnis: passende Filme, bester zuerst, ohne Doppelte.
+ */
+export async function identifyFilm(candidates: string[], signal?: AbortSignal): Promise<IdentifiedFilm[]> {
+  const found = new Map<string, IdentifiedFilm & { score: number }>();
+  for (const candidate of candidates.slice(0, 5)) {
+    const text = candidate.trim();
+    if (text.length < 2) continue;
+    const hits = await searchHits(text, signal).catch((e) => {
+      if (signal?.aborted) throw e;
+      return [] as Hit[];
+    });
+    hits.forEach((h, i) => {
+      // Texterkennung ist ungenau: etwas großzügiger als bei getippten Titeln
+      const sim = Math.max(filmTitleMatch(h.title, text), filmTitleMatch(h.altTitle, text));
+      if (sim < 0.75) return;
+      const key = `${normalize(h.title)}|${h.year}`;
+      const score = sim * 10 - i * 0.1;
+      if ((found.get(key)?.score ?? -1) >= score) return;
+      found.set(key, { title: h.title, director: h.director, year: h.year, poster: h.poster, score });
+    });
+  }
+  return [...found.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map(({ score: _score, ...film }) => film);
+}
+
 /** Nur die Plakate (für die Hintergrundsuche im Speicher). */
 export async function findPosters(title: string, director: string, signal?: AbortSignal) {
   return (await searchFilm(title, director, signal)).covers;

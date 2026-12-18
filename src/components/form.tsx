@@ -37,10 +37,20 @@ export function SubmitButton({ label, disabled, onPress }: { label: string; disa
   );
 }
 
-export function ScanButton({ title, text, onPress }: { title: string; text: string; onPress: () => void }) {
+export function ScanButton({
+  title,
+  text,
+  onPress,
+  icon = '▥',
+}: {
+  title: string;
+  text: string;
+  onPress: () => void;
+  icon?: string;
+}) {
   return (
     <Pressable onPress={onPress} style={styles.scanButton} accessibilityRole="button">
-      <Text style={styles.scanIcon}>▥</Text>
+      <Text style={styles.scanIcon}>{icon}</Text>
       <View style={{ flex: 1 }}>
         <Text style={styles.scanTitle}>{title}</Text>
         <Text style={styles.scanText}>{text}</Text>

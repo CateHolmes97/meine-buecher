@@ -12,8 +12,42 @@ gebaut mit Expo (React Native) und Expo Router. Unten wechselt man per Tab zwisc
 - Regie, Jahr und Kinoplakat werden automatisch über Wikidata und die englische Wikipedia
   gesucht; deutsche Titel werden erkannt, Tippfehler und Kurzformen („Herr der Ringe
   Gefährten“) führen zum Vorschlag „Meinten Sie vielleicht …?“
-- Kein DVD-Barcode-Scan: Es gibt keine kostenlose, für Web-Apps freigegebene
-  Barcode-Datenbank für Filme
+- **Cover fotografieren** (nur Web-App): Die Texterkennung Tesseract liest den Titel direkt
+  auf dem Gerät, danach zeigt die App passende Filme zur Auswahl. Beim ersten Mal werden
+  einige MB Sprachdaten geladen.
+- **DVD-/Blu-ray-Barcode scannen**: Bereits erfasste Filme werden erkannt („Den hast du
+  schon“). Neue Barcodes werden über opengtindb.org nachgeschlagen, sobald der
+  Vermittlungsdienst eingerichtet ist (siehe unten); bis dahin wird nur der Barcode übernommen.
+
+## DVD-Barcode-Scan einrichten (einmalig)
+
+opengtindb.org ist eine kostenlose deutsche Produktdatenbank. Sie erlaubt keine Abfragen
+direkt aus einer Web-App und braucht eine persönliche Query-ID. Deshalb läuft die Abfrage
+über einen kleinen, kostenlosen Cloudflare Worker (`worker/ean-proxy.js`), der die Query-ID
+geheim hält.
+
+1. Auf **opengtindb.org** eine persönliche Query-ID beantragen (kostenlos).
+2. Ein kostenloses Konto bei **Cloudflare** (dash.cloudflare.com) anlegen.
+3. Im Terminal im Projektordner:
+
+   ```powershell
+   cd worker
+   npx wrangler login
+   npx wrangler secret put OPENGTINDB_QUERYID
+   npx wrangler deploy
+   ```
+
+   `secret put` fragt nach der Query-ID. `deploy` zeigt am Ende die Adresse des Dienstes,
+   z. B. `https://meine-buecher-ean.<name>.workers.dev`.
+4. Die Adresse bei GitHub als Variable hinterlegen und neu veröffentlichen:
+
+   ```powershell
+   gh variable set EAN_PROXY_URL --body "https://meine-buecher-ean.<name>.workers.dev"
+   gh workflow run pages.yml
+   ```
+
+Für Expo Go die Adresse in einer Datei `.env.local` eintragen:
+`EXPO_PUBLIC_EAN_PROXY_URL=https://meine-buecher-ean.<name>.workers.dev`
 
 ### Bücher
 

@@ -1,0 +1,11 @@
+# Cloudflare Worker für den DVD-Barcode-Scan (siehe README.md)
+name = "meine-buecher-ean"
+main = "ean-proxy.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Nur die eigene Web-App darf den Dienst nutzen
+ALLOWED_ORIGIN = "https://cateholmes97.github.io"
+
+# Geheim (nicht hier eintragen!), einmalig setzen mit:
+#   npx wrangler secret put OPENGTINDB_QUERYID

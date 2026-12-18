@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 
 import { ChipPicker } from '@/components/ChipPicker';
+import { CoverPhotoIdentify } from '@/components/CoverPhotoIdentify';
 import { CoverPicker } from '@/components/CoverPicker';
-import { Field, formStyles, SubmitButton, TextField } from '@/components/form';
+import { Field, formStyles, Hint, ScanButton, SubmitButton, TextField } from '@/components/form';
 import { StarRating } from '@/components/StarRating';
 import { SuggestionBanner } from '@/components/SuggestionBanner';
 import { searchFilm } from '@/lib/movies';
@@ -30,9 +31,11 @@ interface Props {
   submitLabel: string;
   onSubmit: (input: FilmInput) => void;
   footer?: React.ReactNode;
+  /** Wenn gesetzt, erscheint oben ein Knopf zum Barcode-Scan */
+  onScan?: () => void;
 }
 
-export function FilmForm({ initial, editing = false, submitLabel, onSubmit, footer }: Props) {
+export function FilmForm({ initial, editing = false, submitLabel, onSubmit, footer, onScan }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [director, setDirector] = useState(initial?.director ?? '');
   const [year, setYear] = useState(initial?.year ?? '');
@@ -62,6 +65,7 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
       rating,
       notes: notes.trim(),
       coverUrl: cover.coverForSave(),
+      ean: initial?.ean,
     });
   };
 
@@ -71,6 +75,31 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={formStyles.container} keyboardShouldPersistTaps="handled">
+        {onScan && (
+          <ScanButton
+            title="DVD-/Blu-ray-Barcode scannen"
+            text="Strichcode auf der Rückseite der Hülle"
+            onPress={onScan}
+          />
+        )}
+
+        {!editing && (
+          <CoverPhotoIdentify
+            onPick={(film) => {
+              setTitle(film.title);
+              setDirector(film.director);
+              setYear(film.year);
+              if (film.poster) cover.pickCover(film.poster);
+            }}
+            onUseText={setTitle}
+          />
+        )}
+
+        {initial?.ean ? <Hint>EAN {initial.ean}</Hint> : null}
+        {initial?.ean && !initial.title ? (
+          <Hint>Barcode gespeichert – bitte Titel eintippen oder das Cover fotografieren.</Hint>
+        ) : null}
+
         <CoverPicker
           title={title}
           author={director}
