@@ -1,10 +1,11 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { BookForm } from '@/components/BookForm';
-import { IsbnScanner } from '@/components/IsbnScanner';
 import { useBooks } from '@/lib/books-store';
 import { goBack } from '@/lib/navigation';
+import { ISBN_SCANNER } from '@/lib/scanner-configs';
 import type { BookInput } from '@/lib/types';
 
 export default function NewBookScreen() {
@@ -19,7 +20,8 @@ export default function NewBookScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Barcode scannen' }} />
-        <IsbnScanner
+        <BarcodeScanner
+          config={ISBN_SCANNER}
           onFound={(book) => {
             setPrefill((p) => ({
               version: p.version + 1,

@@ -13,4 +13,9 @@ export const colors = {
     read: '#2E8B57',
     wishlist: '#9A6FB0',
   },
+  filmStatus: {
+    toWatch: '#2E6FBF',
+    watched: '#2E8B57',
+    wishlist: '#9A6FB0',
+  },
 } as const;

@@ -72,11 +72,11 @@ function cleanTitle(title: string) {
 }
 
 /** Artikel am Anfang weglassen: „Die Reise …“ ≙ „Reise …“ */
-function stripArticle(title: string) {
+export function stripArticle(title: string) {
   return normalize(title).replace(/^(der|die|das|ein|eine|the|a|an|le|la|les|l) /, '');
 }
 
-function titleMatch(found: string, wanted: string) {
+export function titleMatch(found: string, wanted: string) {
   const sim = Math.max(
     similarity(found, wanted),
     similarity(cleanTitle(found), wanted),

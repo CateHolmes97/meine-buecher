@@ -1,4 +1,5 @@
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
+// Allgemeiner Barcode-Scanner (Kamera oder Eingabe) für Bücher (ISBN) und Filme (EAN).
+import { CameraView, useCameraPermissions, type BarcodeScanningResult, type BarcodeType } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,24 +12,39 @@ import {
   View,
 } from 'react-native';
 
-import { cleanIsbn, isValidIsbn, lookupIsbn, type IsbnBook } from '@/lib/isbn';
 import { colors } from '@/lib/theme';
 
-interface Props {
-  /** Buch gefunden */
-  onFound: (book: IsbnBook) => void;
-  /** Nicht gefunden: ohne Daten weiter (ISBN wird mitgegeben) */
-  onManual: (isbn?: string) => void;
+export interface BarcodeConfig<T> {
+  /** „ISBN“ oder „EAN“ */
+  codeName: string;
+  /** „Buch“ oder „Film“ */
+  itemName: string;
+  /** Was man selbst eingeben kann, z. B. „Titel und Autor“ */
+  manualFields: string;
+  /** Kamerahinweis, z. B. „Halte den Barcode auf der Buchrückseite in den Rahmen“ */
+  cameraHint: string;
+  placeholder: string;
+  barcodeTypes: BarcodeType[];
+  clean: (raw: string) => string;
+  validate: (raw: string) => boolean;
+  lookup: (code: string, signal: AbortSignal) => Promise<T | null>;
+}
+
+interface Props<T> {
+  config: BarcodeConfig<T>;
+  onFound: (item: T) => void;
+  /** Nicht gefunden oder ohne Barcode: selbst eingeben (Code wird mitgegeben) */
+  onManual: (code?: string) => void;
   onCancel: () => void;
 }
 
 type State =
   | { kind: 'scanning' }
-  | { kind: 'loading'; isbn: string }
-  | { kind: 'notFound'; isbn: string }
-  | { kind: 'error'; isbn: string };
+  | { kind: 'loading'; code: string }
+  | { kind: 'notFound'; code: string }
+  | { kind: 'error'; code: string };
 
-export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
+export function BarcodeScanner<T>({ config, onFound, onManual, onCancel }: Props<T>) {
   const [permission, requestPermission] = useCameraPermissions();
   const [state, setState] = useState<State>({ kind: 'scanning' });
   const [typed, setTyped] = useState('');
@@ -38,17 +54,17 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
   useEffect(() => () => controller.current?.abort(), []);
 
   const search = async (raw: string) => {
-    const isbn = cleanIsbn(raw);
-    if (busy.current || !isValidIsbn(isbn)) return;
+    const code = config.clean(raw);
+    if (busy.current || !config.validate(code)) return;
     busy.current = true;
     controller.current = new AbortController();
-    setState({ kind: 'loading', isbn });
+    setState({ kind: 'loading', code });
     try {
-      const book = await lookupIsbn(isbn, controller.current.signal);
-      if (book) onFound(book);
-      else setState({ kind: 'notFound', isbn });
+      const item = await config.lookup(code, controller.current.signal);
+      if (item) onFound(item);
+      else setState({ kind: 'notFound', code });
     } catch {
-      if (!controller.current.signal.aborted) setState({ kind: 'error', isbn });
+      if (!controller.current.signal.aborted) setState({ kind: 'error', code });
     }
   };
 
@@ -61,7 +77,8 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
     if (state.kind === 'scanning') search(result.data);
   };
 
-  const typedValid = isValidIsbn(typed);
+  const typedValid = config.validate(typed);
+  const { codeName, itemName } = config;
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -73,24 +90,23 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
             <CameraView
               style={StyleSheet.absoluteFill}
               facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['ean13'] }}
+              barcodeScannerSettings={{ barcodeTypes: config.barcodeTypes }}
               onBarcodeScanned={state.kind === 'scanning' ? onScanned : undefined}
             />
             <View style={styles.frame} pointerEvents="none" />
-            <Text style={styles.cameraHint}>Halte den Barcode auf der Buchrückseite in den Rahmen</Text>
+            <Text style={styles.cameraHint}>{config.cameraHint}</Text>
           </>
         ) : (
           <View style={styles.permission}>
-            <Text style={styles.permissionText}>
-              Für den Barcode-Scan braucht die App Zugriff auf die Kamera.
-            </Text>
+            <Text style={styles.permissionText}>Für den Barcode-Scan braucht die App Zugriff auf die Kamera.</Text>
             {permission.canAskAgain ? (
               <Pressable onPress={requestPermission} style={styles.primary} accessibilityRole="button">
                 <Text style={styles.primaryText}>Kamera erlauben</Text>
               </Pressable>
             ) : (
               <Text style={styles.permissionText}>
-                Bitte erlaube den Kamerazugriff in den iPhone-Einstellungen. Du kannst die ISBN auch unten eintippen.
+                Bitte erlaube den Kamerazugriff in den iPhone-Einstellungen. Du kannst die {codeName} auch unten
+                eintippen.
               </Text>
             )}
           </View>
@@ -101,24 +117,26 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
             {state.kind === 'loading' && (
               <>
                 <ActivityIndicator color={colors.accent} size="large" />
-                <Text style={styles.overlayTitle}>Suche ISBN {state.isbn} …</Text>
+                <Text style={styles.overlayTitle}>
+                  Suche {codeName} {state.code} …
+                </Text>
               </>
             )}
             {(state.kind === 'notFound' || state.kind === 'error') && (
               <>
                 <Text style={styles.overlayTitle}>
-                  {state.kind === 'notFound' ? 'Buch nicht gefunden' : 'Keine Verbindung'}
+                  {state.kind === 'notFound' ? `${itemName} nicht gefunden` : 'Suche fehlgeschlagen'}
                 </Text>
                 <Text style={styles.overlayText}>
                   {state.kind === 'notFound'
-                    ? `Zur ISBN ${state.isbn} gibt es keinen Eintrag. Du kannst Titel und Autor selbst eingeben.`
-                    : 'Die Buchdaten konnten nicht geladen werden. Prüfe die Internetverbindung.'}
+                    ? `Zur ${codeName} ${state.code} gibt es keinen Eintrag. Du kannst ${config.manualFields} selbst eingeben.`
+                    : 'Die Daten konnten nicht geladen werden. Prüfe die Internetverbindung oder gib die Daten selbst ein.'}
                 </Text>
                 <View style={styles.row}>
                   <Pressable onPress={retry} style={styles.secondary} accessibilityRole="button">
                     <Text style={styles.secondaryText}>Erneut scannen</Text>
                   </Pressable>
-                  <Pressable onPress={() => onManual(state.isbn)} style={styles.primary} accessibilityRole="button">
+                  <Pressable onPress={() => onManual(state.code)} style={styles.primary} accessibilityRole="button">
                     <Text style={styles.primaryText}>Selbst eingeben</Text>
                   </Pressable>
                 </View>
@@ -129,13 +147,13 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
       </View>
 
       <View style={styles.bottom}>
-        <Text style={styles.label}>ISBN eintippen</Text>
+        <Text style={styles.label}>{codeName} eintippen</Text>
         <View style={styles.row}>
           <TextInput
             style={styles.input}
             value={typed}
             onChangeText={setTyped}
-            placeholder="978-3-…"
+            placeholder={config.placeholder}
             placeholderTextColor={colors.muted}
             keyboardType="number-pad"
             returnKeyType="search"
@@ -151,14 +169,16 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
             <Text style={styles.primaryText}>Suchen</Text>
           </Pressable>
         </View>
-        {typed.length >= 10 && !typedValid && <Text style={styles.invalid}>Das ist keine gültige ISBN.</Text>}
+        {typed.replace(/\D/g, '').length >= 10 && !typedValid && (
+          <Text style={styles.invalid}>Das ist keine gültige {codeName}.</Text>
+        )}
 
         <View style={styles.row}>
           <Pressable onPress={onCancel} style={styles.secondary} accessibilityRole="button">
             <Text style={styles.secondaryText}>Abbrechen</Text>
           </Pressable>
           <Pressable onPress={() => onManual()} style={styles.secondary} accessibilityRole="button">
-            <Text style={styles.secondaryText}>Ohne ISBN eingeben</Text>
+            <Text style={styles.secondaryText}>Ohne {codeName} eingeben</Text>
           </Pressable>
         </View>
       </View>
@@ -168,21 +188,8 @@ export function IsbnScanner({ onFound, onManual, onCancel }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  cameraBox: {
-    flex: 1,
-    backgroundColor: '#111',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  frame: {
-    width: '75%',
-    aspectRatio: 2.2,
-    borderWidth: 3,
-    borderColor: '#fff',
-    borderRadius: 14,
-    opacity: 0.9,
-  },
+  cameraBox: { flex: 1, backgroundColor: '#111', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  frame: { width: '75%', aspectRatio: 2.2, borderWidth: 3, borderColor: '#fff', borderRadius: 14, opacity: 0.9 },
   cameraHint: {
     position: 'absolute',
     bottom: 20,

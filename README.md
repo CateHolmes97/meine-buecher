@@ -1,8 +1,21 @@
 # Bücher
 
-iPhone-App zum Verwalten der eigenen Bücher, gebaut mit Expo (React Native) und Expo Router.
+iPhone-App zum Verwalten der eigenen Bücher und Filme (DVD, Blu-ray, 4K, digital),
+gebaut mit Expo (React Native) und Expo Router. Unten wechselt man per Tab zwischen
+**Bücher** und **Filme**.
 
 ## Funktionen
+
+### Filme
+- Filme mit Titel, Regie, Jahr, Format (DVD, Blu-ray, 4K UHD, Digital), Status
+  (**Noch ansehen**, **Gesehen**, **Wunschliste**), Sternen und Notizen erfassen
+- Regie, Jahr und Kinoplakat werden automatisch über Wikidata und die englische Wikipedia
+  gesucht; deutsche Titel werden erkannt, Tippfehler und Kurzformen („Herr der Ringe
+  Gefährten“) führen zum Vorschlag „Meinten Sie vielleicht …?“
+- Kein DVD-Barcode-Scan: Es gibt keine kostenlose, für Web-Apps freigegebene
+  Barcode-Datenbank für Filme
+
+### Bücher
 
 - Bücher mit Titel, Autor:in, Status, 1–5 Sternen und Notizen erfassen
 - Status: **Lese ich**, **Gelesen**, **Wunschliste**, oben in der Liste filterbar
