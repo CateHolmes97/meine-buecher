@@ -7,7 +7,7 @@ import { goBack } from '@/lib/navigation';
 
 export default function BookDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { books, loaded, updateBook, deleteBook } = useBooks();
+  const { books, loaded, updateBook, deleteBook, shelves } = useBooks();
   const book = books.find((b) => b.id === id);
 
   if (!loaded) return null;
@@ -17,6 +17,7 @@ export default function BookDetailScreen() {
     <>
       <Stack.Screen options={{ title: book.title }} />
       <BookForm
+        shelves={shelves}
         key={book.id}
         initial={book}
         editing

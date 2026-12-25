@@ -5,6 +5,7 @@ import { ChipPicker } from '@/components/ChipPicker';
 import { CoverPhotoIdentify } from '@/components/CoverPhotoIdentify';
 import { CoverPicker } from '@/components/CoverPicker';
 import { Field, formStyles, Hint, ScanButton, SubmitButton, TextField } from '@/components/form';
+import { GenreShelfFields, genreForSave } from '@/components/GenreShelfFields';
 import { StarRating } from '@/components/StarRating';
 import { SuggestionBanner } from '@/components/SuggestionBanner';
 import { searchFilm } from '@/lib/movies';
@@ -33,9 +34,11 @@ interface Props {
   footer?: React.ReactNode;
   /** Wenn gesetzt, erscheint oben ein Knopf zum Barcode-Scan */
   onScan?: () => void;
+  /** Vorhandene Regale (Auswahl „Regal“) */
+  shelves?: string[];
 }
 
-export function FilmForm({ initial, editing = false, submitLabel, onSubmit, footer, onScan }: Props) {
+export function FilmForm({ initial, editing = false, submitLabel, onSubmit, footer, onScan, shelves = [] }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [director, setDirector] = useState(initial?.director ?? '');
   const [year, setYear] = useState(initial?.year ?? '');
@@ -43,6 +46,9 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
   const [status, setStatus] = useState(initial?.status ?? 'toWatch');
   const [rating, setRating] = useState(initial?.rating ?? 0);
   const [notes, setNotes] = useState(initial?.notes ?? '');
+  // Genre: undefined = automatisch (aus der Suche), sonst eigene Eingabe
+  const [genreInput, setGenreInput] = useState<string | undefined>(initial?.genre ?? undefined);
+  const [shelf, setShelf] = useState(initial?.shelf ?? '');
 
   const cover = useCoverSearch({
     title,
@@ -66,6 +72,8 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
       notes: notes.trim(),
       coverUrl: cover.coverForSave(),
       ean: initial?.ean,
+      genre: genreForSave(genreInput, cover.genre, initial?.genre),
+      shelf: shelf || undefined,
     });
   };
 
@@ -89,6 +97,7 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
               setTitle(film.title);
               setDirector(film.director);
               setYear(film.year);
+              if (film.genre) setGenreInput(film.genre);
               if (film.poster) cover.pickCover(film.poster);
             }}
             onUseText={setTitle}
@@ -153,6 +162,16 @@ export function FilmForm({ initial, editing = false, submitLabel, onSubmit, foot
         <Field label="Status">
           <ChipPicker options={STATUS_OPTIONS} value={status} onChange={setStatus} />
         </Field>
+
+        <GenreShelfFields
+          genreInput={genreInput}
+          autoGenre={cover.genre}
+          searching={cover.searching}
+          onGenreChange={setGenreInput}
+          shelves={shelves}
+          shelf={shelf}
+          onShelfChange={setShelf}
+        />
 
         <Field label="Bewertung">
           <StarRating value={rating} onChange={setRating} />

@@ -15,6 +15,10 @@ export interface Book {
   coverUrl?: string | null;
   /** ISBN, falls per Barcode gescannt oder eingegeben */
   isbn?: string;
+  /** Genre (z. B. „Fantasy“). undefined = noch nicht gesucht, null = unbekannt */
+  genre?: string | null;
+  /** Selbst gewähltes Regal; leer = Regal des Genres */
+  shelf?: string;
   addedAt: string;
 }
 
@@ -49,6 +53,10 @@ export interface Film {
   coverUrl?: string | null;
   /** EAN-Barcode der DVD/Blu-ray, falls gescannt */
   ean?: string;
+  /** Genre (z. B. „Fantasy“). undefined = noch nicht gesucht, null = unbekannt */
+  genre?: string | null;
+  /** Selbst gewähltes Regal; leer = Regal des Genres */
+  shelf?: string;
   addedAt: string;
 }
 

@@ -1,10 +1,13 @@
-// ISBN prüfen und Buchdaten dazu nachschlagen (Open Library, ersatzweise Google Books).
+// ISBN prüfen und Buchdaten dazu nachschlagen (Open Library, DNB, ersatzweise Google Books).
+import { bookGenreFromSubjects } from './genres';
 
 export interface IsbnBook {
   isbn: string;
   title: string;
   author: string;
   coverUrl: string | null;
+  /** Genre aus Schlagwörtern; null = unbekannt */
+  genre: string | null;
 }
 
 /** Nur Ziffern (und X bei ISBN-10) behalten. */
@@ -37,7 +40,12 @@ async function fromOpenLibrary(isbn: string, signal?: AbortSignal): Promise<Isbn
   if (!res.ok) return null;
   const data = (await res.json()) as Record<
     string,
-    { title?: string; authors?: { name?: string }[]; cover?: { large?: string; medium?: string } }
+    {
+      title?: string;
+      authors?: { name?: string }[];
+      cover?: { large?: string; medium?: string };
+      subjects?: { name?: string }[];
+    }
   >;
   const book = data[`ISBN:${isbn}`];
   if (!book?.title) return null;
@@ -49,6 +57,7 @@ async function fromOpenLibrary(isbn: string, signal?: AbortSignal): Promise<Isbn
       .filter(Boolean)
       .join(', '),
     coverUrl: book.cover?.large ?? book.cover?.medium ?? null,
+    genre: bookGenreFromSubjects((book.subjects ?? []).map((s) => s.name ?? '')),
   };
 }
 
@@ -56,7 +65,9 @@ async function fromGoogleBooks(isbn: string, signal?: AbortSignal): Promise<Isbn
   const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`, { signal });
   if (!res.ok) return null;
   const data = (await res.json()) as {
-    items?: { volumeInfo?: { title?: string; authors?: string[]; imageLinks?: { thumbnail?: string } } }[];
+    items?: {
+      volumeInfo?: { title?: string; authors?: string[]; categories?: string[]; imageLinks?: { thumbnail?: string } };
+    }[];
   };
   const v = data.items?.[0]?.volumeInfo;
   if (!v?.title) return null;
@@ -66,6 +77,7 @@ async function fromGoogleBooks(isbn: string, signal?: AbortSignal): Promise<Isbn
     title: v.title,
     author: (v.authors ?? []).join(', '),
     coverUrl: thumb ? thumb.replace(/^http:/, 'https:').replace('&edge=curl', '') : null,
+    genre: bookGenreFromSubjects(v.categories ?? []),
   };
 }
 
@@ -94,6 +106,17 @@ function marcField(xml: string, tag: string, code: string) {
   return sub ? decodeXml(sub[1]) : '';
 }
 
+/** Alle Unterfelder `code` aller MARC-Felder `tag` (z. B. Schlagwörter). */
+function marcAll(xml: string, tag: string, code: string) {
+  const out: string[] = [];
+  for (const field of xml.matchAll(new RegExp(`<datafield tag="${tag}"[^>]*>([\\s\\S]*?)</datafield>`, 'g'))) {
+    for (const sub of field[1].matchAll(new RegExp(`<subfield code="${code}">([\\s\\S]*?)</subfield>`, 'g'))) {
+      out.push(decodeXml(sub[1]));
+    }
+  }
+  return out;
+}
+
 /** „Verne, Jules“ → „Jules Verne“ */
 function flipName(name: string) {
   const m = name.match(/^([^,]+),\s*(.+)$/);
@@ -120,7 +143,9 @@ async function fromDnb(isbn: string, signal?: AbortSignal): Promise<IsbnBook | n
 
   // Kein Cover von der DNB: deren Bildserver ist gegen automatische Zugriffe gesperrt.
   // Das Formular sucht das Cover anschließend automatisch über Titel und Autor.
-  return { isbn, title, author, coverUrl: null };
+  // Genre aus Schlagwörtern (650 Sachschlagwort, 655 Form/Genre, 689 Schlagwortkette)
+  const subjects = [...marcAll(xml, '650', 'a'), ...marcAll(xml, '655', 'a'), ...marcAll(xml, '689', 'a')];
+  return { isbn, title, author, coverUrl: null, genre: bookGenreFromSubjects(subjects) };
 }
 
 /** Sucht ein Buch zur ISBN. `null` = unbekannt. Wirft bei Netzwerkfehlern. */
@@ -143,6 +168,7 @@ export async function lookupIsbn(raw: string, signal?: AbortSignal): Promise<Isb
     return {
       ...primary,
       author: primary.author || other?.author || '',
+      genre: primary.genre ?? other?.genre ?? null,
       // Cover genau dieser Ausgabe (Open Library); sonst sucht das Formular per Titel
       coverUrl: ol?.coverUrl ?? null,
     };

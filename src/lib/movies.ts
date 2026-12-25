@@ -1,6 +1,7 @@
 // Filmsuche über Wikidata (deutsche Titel, Regie, Jahr) und die englische Wikipedia (Kinoplakat).
 // Kostenlos, ohne Schlüssel und für Browser freigegeben (origin=*).
 import { normalize, similarity, stripArticle, titleMatch, SUGGEST_THRESHOLD } from './covers';
+import { pickFilmGenre } from './genres';
 
 const MAX_RESULTS = 8;
 const WIKIDATA = 'https://www.wikidata.org/w/api.php';
@@ -18,6 +19,8 @@ export interface FilmSuggestion {
 export interface FilmSearchResult {
   covers: string[];
   suggestion: FilmSuggestion | null;
+  /** Genre des besten Treffers; null = unbekannt */
+  genre: string | null;
 }
 
 interface Hit {
@@ -28,6 +31,8 @@ interface Hit {
   director: string;
   year: string;
   poster: string | null;
+  /** Regal-Genre (z. B. „Fantasy“) */
+  genre: string | null;
 }
 
 type Claim = { mainsnak?: { datavalue?: { value?: { id?: string; time?: string } } } };
@@ -103,11 +108,11 @@ async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
     signal,
   );
 
-  // Namen der Regisseur:innen nachladen
+  // Namen der Regisseur:innen (P57) und Genres (P136) nachladen
+  const claimIds = (e: Entity, prop: string) =>
+    (e.claims?.[prop] ?? []).map((c) => c.mainsnak?.datavalue?.value?.id ?? '');
   const directorIds = [
-    ...new Set(
-      Object.values(entities).flatMap((e) => (e.claims?.P57 ?? []).map((c) => c.mainsnak?.datavalue?.value?.id ?? '')),
-    ),
+    ...new Set(Object.values(entities).flatMap((e) => [...claimIds(e, 'P57'), ...claimIds(e, 'P136')])),
   ].filter(Boolean);
   const [people, images] = await Promise.all([
     directorIds.length
@@ -139,6 +144,7 @@ async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
         altTitle: e.labels?.en?.value ?? enwiki ?? '',
         director: directors.join(', '),
         year: date.match(/^[+-]?(\d{4})/)?.[1] ?? '',
+        genre: pickFilmGenre(claimIds(e, 'P136').map((id) => label(people[id])).filter(Boolean)),
         poster: enwiki ? (images.get(enwiki) ?? null) : null,
       };
     });
@@ -159,23 +165,23 @@ function filmTitleMatch(found: string, wanted: string) {
 
 function directorMatch(found: string, wanted: string) {
   if (!wanted.trim()) return 1;
-  // Mehrere Regisseur:innen („Lana Wachowski, Lilly Wachowski“): beste Übereinstimmung zählt
-  return Math.max(
-    0,
-    ...found.split(',').map((name) => {
-      const f = normalize(name);
-      const w = normalize(wanted);
-      const words = f.split(' ');
+  // Mehrere Regisseur:innen auf beiden Seiten („Lana Wachowski, Lilly Wachowski“): beste Übereinstimmung zählt
+  const names = (s: string) => s.split(/,|\bund\b|&/).map(normalize).filter(Boolean);
+  let best = 0;
+  for (const f of names(found)) {
+    const words = f.split(' ');
+    for (const w of names(wanted)) {
       const contained = w.split(' ').every((x) => words.includes(x));
-      return Math.max(similarity(f, w), contained ? 0.95 : 0);
-    }),
-  );
+      best = Math.max(best, similarity(f, w), contained ? 0.95 : 0);
+    }
+  }
+  return best;
 }
 
 export async function searchFilm(title: string, director: string, signal?: AbortSignal): Promise<FilmSearchResult> {
   const t = title.trim();
   const d = director.trim();
-  if (t.length < 2) return { covers: [], suggestion: null };
+  if (t.length < 2) return { covers: [], suggestion: null, genre: null };
 
   const scored = (await searchHits(t, signal))
     .map((h, i) => ({
@@ -187,12 +193,14 @@ export async function searchFilm(title: string, director: string, signal?: Abort
     .filter((h) => h.tSim >= SUGGEST_THRESHOLD && h.dSim >= 0.8);
 
   const score = (h: (typeof scored)[number]) => h.tSim * 10 + h.dSim * 3 - h.i * 0.01;
-  const covers = scored
-    .filter((h) => h.poster)
-    .sort((x, y) => score(y) - score(x))
-    .map((h) => h.poster!);
+  const ranked = [...scored].sort((x, y) => score(y) - score(x));
+  const covers = ranked.filter((h) => h.poster).map((h) => h.poster!);
 
-  return { covers: [...new Set(covers)].slice(0, MAX_RESULTS), suggestion: makeSuggestion(scored, t, d) };
+  return {
+    covers: [...new Set(covers)].slice(0, MAX_RESULTS),
+    suggestion: makeSuggestion(scored, t, d),
+    genre: ranked.find((h) => h.genre)?.genre ?? null,
+  };
 }
 
 function makeSuggestion(hits: (Hit & { tSim: number; dSim: number; i: number })[], title: string, director: string) {
@@ -212,6 +220,7 @@ function makeSuggestion(hits: (Hit & { tSim: number; dSim: number; i: number })[
 
 export interface IdentifiedFilm extends FilmSuggestion {
   poster: string | null;
+  genre: string | null;
 }
 
 /**
@@ -241,7 +250,7 @@ export async function identifyFilm(candidates: string[], signal?: AbortSignal): 
       const key = `${normalize(h.title)}|${h.year}`;
       const score = sim * 10 + Math.max(wordBonus(h.title), wordBonus(h.altTitle)) * 2 - i * 0.1;
       if ((found.get(key)?.score ?? -1) >= score) return;
-      found.set(key, { title: h.title, director: h.director, year: h.year, poster: h.poster, score });
+      found.set(key, { title: h.title, director: h.director, year: h.year, poster: h.poster, genre: h.genre, score });
     });
   }
   return [...found.values()]
@@ -250,7 +259,8 @@ export async function identifyFilm(candidates: string[], signal?: AbortSignal): 
     .map(({ score: _score, ...film }) => film);
 }
 
-/** Nur die Plakate (für die Hintergrundsuche im Speicher). */
-export async function findPosters(title: string, director: string, signal?: AbortSignal) {
-  return (await searchFilm(title, director, signal)).covers;
+/** Plakat und Genre für die Hintergrund-Ergänzung im Speicher. */
+export async function lookupFilmExtras(title: string, director: string, signal?: AbortSignal) {
+  const { covers, genre } = await searchFilm(title, director, signal);
+  return { coverUrl: covers[0] ?? null, genre };
 }

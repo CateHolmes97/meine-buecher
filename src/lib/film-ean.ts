@@ -31,6 +31,8 @@ export interface EanFilm {
   year: string;
   format: FilmFormat;
   coverUrl: string | null;
+  /** Genre aus Wikidata; null = unbekannt */
+  genre: string | null;
 }
 
 function detectFormat(text: string): FilmFormat {
@@ -63,7 +65,7 @@ interface ProxyProduct {
 /** Schlägt den Barcode nach. `null` = unbekannt. Wirft bei Netzwerkfehlern. */
 export async function lookupFilmEan(raw: string, signal?: AbortSignal): Promise<EanFilm | null> {
   const ean = cleanEan(raw);
-  const empty: EanFilm = { ean, title: '', director: '', year: '', format: 'dvd', coverUrl: null };
+  const empty: EanFilm = { ean, title: '', director: '', year: '', format: 'dvd', coverUrl: null, genre: null };
   if (!EAN_PROXY_URL) return empty;
 
   const res = await fetch(`${EAN_PROXY_URL}?ean=${ean}`, { signal });
@@ -92,5 +94,6 @@ export async function lookupFilmEan(raw: string, signal?: AbortSignal): Promise<
     year: best?.year ?? '',
     format,
     coverUrl: best?.poster ?? null,
+    genre: best?.genre ?? null,
   };
 }

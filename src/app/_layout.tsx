@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BooksProvider } from '@/lib/books-store';
 import { FilmsProvider } from '@/lib/films-store';
@@ -7,6 +8,8 @@ import { colors } from '@/lib/theme';
 
 export default function RootLayout() {
   return (
+    // Gesten (Cover in andere Regale ziehen) funktionieren nur innerhalb dieser Wurzel
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <BooksProvider>
       <FilmsProvider>
         <StatusBar style="dark" />
@@ -26,5 +29,6 @@ export default function RootLayout() {
         </Stack>
       </FilmsProvider>
     </BooksProvider>
+    </GestureHandlerRootView>
   );
 }

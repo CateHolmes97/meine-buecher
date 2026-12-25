@@ -5,6 +5,8 @@
 // Zusätzlich wird erkannt, wenn Titel/Autor einem bekannten Buch sehr ähnlich sind
 // (Tippfehler wie „zu“ statt „zum“) → Vorschlag „Meinten Sie vielleicht …?“.
 
+import { bookGenreFromSubjects } from './genres';
+
 const MAX_RESULTS = 8;
 /** Ab dieser Ähnlichkeit (0–1) gilt ein Treffer als „gemeint“. */
 export const SUGGEST_THRESHOLD = 0.9;
@@ -17,6 +19,8 @@ export interface BookSuggestion {
 export interface SearchResult {
   covers: string[];
   suggestion: BookSuggestion | null;
+  /** Genre aus den Schlagwörtern der passenden Treffer; null = unbekannt */
+  genre: string | null;
 }
 
 /** Ein gefundenes Buch aus einer der Quellen. */
@@ -27,6 +31,8 @@ interface Hit {
   german: boolean;
   /** kleineres Bild (Google) → bei Gleichstand nach hinten */
   penalty: number;
+  /** Schlagwörter (Open Library „subject“, Google „categories“) */
+  subjects: string[];
 }
 
 // ---------- Textvergleich ----------
@@ -105,10 +111,15 @@ function authorMatch(found: string[], wanted: string) {
 
 // ---------- Quellen ----------
 
-type OlDoc = { title?: string; author_name?: string[]; cover_i?: number; language?: string[] };
+type OlDoc = { title?: string; author_name?: string[]; cover_i?: number; language?: string[]; subject?: string[] };
 
 async function openLibrary(params: Record<string, string>, signal?: AbortSignal): Promise<Hit[]> {
-  const p = new URLSearchParams({ limit: '40', lang: 'de', fields: 'title,author_name,cover_i,language', ...params });
+  const p = new URLSearchParams({
+    limit: '40',
+    lang: 'de',
+    fields: 'title,author_name,cover_i,language,subject',
+    ...params,
+  });
   const res = await fetch(`https://openlibrary.org/search.json?${p}`, { signal });
   if (!res.ok) return [];
   const data = (await res.json()) as { docs?: OlDoc[] };
@@ -120,6 +131,7 @@ async function openLibrary(params: Record<string, string>, signal?: AbortSignal)
       coverUrl: d.cover_i && d.cover_i > 0 ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : null,
       german: d.language?.length === 1 && d.language[0] === 'ger',
       penalty: 0,
+      subjects: (d.subject ?? []).slice(0, 30),
     }));
 }
 
@@ -134,6 +146,7 @@ async function googleBooks(title: string, author: string, signal?: AbortSignal):
       volumeInfo?: {
         title?: string;
         authors?: string[];
+        categories?: string[];
         language?: string;
         imageLinks?: { thumbnail?: string; smallThumbnail?: string };
       };
@@ -150,6 +163,7 @@ async function googleBooks(title: string, author: string, signal?: AbortSignal):
         coverUrl: link ? link.replace(/^http:/, 'https:').replace('&edge=curl', '') : null,
         german: v.language === 'de',
         penalty: 0.5,
+        subjects: v.categories ?? [],
       },
     ];
   });
@@ -167,7 +181,7 @@ function keywords(title: string) {
 export async function searchBook(title: string, author: string, signal?: AbortSignal): Promise<SearchResult> {
   const t = title.trim();
   const a = author.trim();
-  if (t.length < 2) return { covers: [], suggestion: null };
+  if (t.length < 2) return { covers: [], suggestion: null, genre: null };
 
   const kw = keywords(t);
   const requests: Promise<Hit[]>[] = [
@@ -193,7 +207,11 @@ export async function searchBook(title: string, author: string, signal?: AbortSi
     .sort((x, y) => y.score - x.score)
     .map((c) => c.url);
 
-  return { covers: [...new Set(covers)].slice(0, MAX_RESULTS), suggestion: makeSuggestion(scored, t, a) };
+  // Genre: Schlagwörter der besten (bis zu 5) passenden Treffer
+  const best = [...scored].sort((x, y) => y.tSim + y.aSim - (x.tSim + x.aSim)).slice(0, 5);
+  const genre = bookGenreFromSubjects(best.flatMap((h) => h.subjects));
+
+  return { covers: [...new Set(covers)].slice(0, MAX_RESULTS), suggestion: makeSuggestion(scored, t, a), genre };
 }
 
 function makeSuggestion(
@@ -222,7 +240,8 @@ function makeSuggestion(
   return { title: best.clean, author: author && sameAuthor ? author : bestAuthor };
 }
 
-/** Nur die Cover (für die Hintergrundsuche im Speicher). */
-export async function findCovers(title: string, author: string, signal?: AbortSignal): Promise<string[]> {
-  return (await searchBook(title, author, signal)).covers;
+/** Cover und Genre für die Hintergrund-Ergänzung im Speicher. */
+export async function lookupBookExtras(title: string, author: string, signal?: AbortSignal) {
+  const { covers, genre } = await searchBook(title, author, signal);
+  return { coverUrl: covers[0] ?? null, genre };
 }

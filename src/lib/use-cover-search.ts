@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 export interface CoverSearchResult<S> {
   covers: string[];
   suggestion: S | null;
+  /** Erkanntes Genre; null = unbekannt */
+  genre?: string | null;
 }
 
 interface Options<S> {
@@ -39,12 +41,12 @@ export function useCoverSearch<S>({ title, subtitle, initialCover, editing, sear
     const controller = new AbortController();
     const timer = setTimeout(() => {
       search(title, subtitle, controller.signal)
-        .then(({ covers, suggestion }) => {
-          setResult({ key, covers, suggestion });
+        .then(({ covers, suggestion, genre }) => {
+          setResult({ key, covers, suggestion, genre });
           if (autoPick.current) setCoverUrl(covers[0] ?? null);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setResult({ key, covers: [], suggestion: null });
+          if (!controller.signal.aborted) setResult({ key, covers: [], suggestion: null, genre: undefined });
         });
     }, 600);
 
@@ -67,6 +69,8 @@ export function useCoverSearch<S>({ title, subtitle, initialCover, editing, sear
     coverUrl,
     candidates,
     searching,
+    /** Genre zum aktuellen Suchbegriff; undefined = (noch) nicht bekannt */
+    genre: active && result?.key === key ? result.genre : undefined,
     pickCover: (url: string | null) => {
       autoPick.current = false;
       setCoverUrl(url);

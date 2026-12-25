@@ -7,7 +7,7 @@ import { goBack } from '@/lib/navigation';
 
 export default function FilmDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { films, loaded, updateFilm, deleteFilm } = useFilms();
+  const { films, loaded, updateFilm, deleteFilm, shelves } = useFilms();
   const film = films.find((f) => f.id === id);
 
   if (!loaded) return null;
@@ -17,6 +17,7 @@ export default function FilmDetailScreen() {
     <>
       <Stack.Screen options={{ title: film.title }} />
       <FilmForm
+        shelves={shelves}
         key={film.id}
         initial={film}
         editing

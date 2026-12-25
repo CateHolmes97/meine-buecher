@@ -12,7 +12,7 @@ import type { Film, FilmInput } from '@/lib/types';
 type ScanResult = EanFilm & { existing?: Film };
 
 export default function NewFilmScreen() {
-  const { films, addFilm } = useFilms();
+  const { films, addFilm, shelves } = useFilms();
   // /film/new?scan=1 öffnet direkt den Scanner (Barcode-Knopf in der Filmliste)
   const { scan } = useLocalSearchParams<{ scan?: string }>();
   const [scanning, setScanning] = useState(scan === '1');
@@ -33,7 +33,16 @@ export default function NewFilmScreen() {
         // Schon im Regal? Dann gar nicht erst nachschlagen.
         const existing = films.find((f) => f.ean === ean);
         if (existing) {
-          return { ean, title: existing.title, director: '', year: '', format: existing.format, coverUrl: null, existing };
+          return {
+            ean,
+            title: existing.title,
+            director: '',
+            year: '',
+            format: existing.format,
+            coverUrl: null,
+            genre: null,
+            existing,
+          };
         }
         return lookupFilmEan(ean, signal);
       },
@@ -69,6 +78,7 @@ export default function NewFilmScreen() {
                 format: film.format,
                 ean: film.ean,
                 coverUrl: film.coverUrl ?? undefined,
+                genre: film.genre ?? undefined,
               },
             }));
             setScanning(false);
@@ -87,6 +97,7 @@ export default function NewFilmScreen() {
     <>
       <Stack.Screen options={{ title: 'Neuer Film' }} />
       <FilmForm
+        shelves={shelves}
         key={prefill.version}
         initial={prefill.data}
         submitLabel="Hinzufügen"

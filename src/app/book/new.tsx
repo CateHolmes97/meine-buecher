@@ -9,7 +9,7 @@ import { ISBN_SCANNER } from '@/lib/scanner-configs';
 import type { BookInput } from '@/lib/types';
 
 export default function NewBookScreen() {
-  const { addBook } = useBooks();
+  const { addBook, shelves } = useBooks();
   // /book/new?scan=1 öffnet direkt den Scanner (Barcode-Knopf in der Bücherliste)
   const { scan } = useLocalSearchParams<{ scan?: string }>();
   const [scanning, setScanning] = useState(scan === '1');
@@ -25,7 +25,13 @@ export default function NewBookScreen() {
           onFound={(book) => {
             setPrefill((p) => ({
               version: p.version + 1,
-              data: { title: book.title, author: book.author, isbn: book.isbn, coverUrl: book.coverUrl ?? undefined },
+              data: {
+                title: book.title,
+                author: book.author,
+                isbn: book.isbn,
+                coverUrl: book.coverUrl ?? undefined,
+                genre: book.genre ?? undefined,
+              },
             }));
             setScanning(false);
           }}
@@ -43,6 +49,7 @@ export default function NewBookScreen() {
     <>
       <Stack.Screen options={{ title: 'Neues Buch' }} />
       <BookForm
+        shelves={shelves}
         key={prefill.version}
         initial={prefill.data}
         submitLabel="Hinzufügen"
