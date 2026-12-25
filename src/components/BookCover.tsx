@@ -32,23 +32,55 @@ interface Props {
   children?: React.ReactNode;
 }
 
+/** Standardformat (Höhe : Breite) für Buch- und DVD-Hüllen */
+const DEFAULT_RATIO = 1.5;
+/** Hochkant-Bilder dürfen das Cover in diesem Rahmen höher oder niedriger machen */
+const MIN_RATIO = 1.25;
+const MAX_RATIO = 1.6;
+
 export function BookCover({ title, author, coverUrl, width, style, children }: Props) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const height = Math.round(width * 1.5);
+  // Seitenverhältnis des geladenen Bildes (Höhe/Breite), je Bild-Adresse
+  const [loaded, setLoaded] = useState<{ url: string; ratio: number } | null>(null);
   const showImage = !!coverUrl && coverUrl !== failedUrl;
+  const ratio = showImage && loaded?.url === coverUrl ? loaded.ratio : null;
+
+  // Quer- oder fast quadratische Bilder (z. B. manche Kinoplakate): ganz zeigen statt abschneiden
+  const wide = ratio !== null && ratio < MIN_RATIO;
+  const shape = ratio === null || wide ? DEFAULT_RATIO : Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
+  const height = Math.round(width * shape);
 
   return (
     <View style={[styles.shadow, { width, height }, style]}>
       <View style={[styles.cover, { width, height }]}>
-        {/* Gestaltetes Cover liegt immer darunter: sichtbar beim Laden oder wenn es kein Bild gibt */}
-        <DesignedCover title={title} author={author} width={width} />
+        {/* Gestaltetes Cover liegt darunter (beim Laden, ohne Bild, bei Ladefehler);
+            bei Querformat-Bildern entfällt es, dort füllt der unscharfe Hintergrund die Hülle */}
+        {!wide && <DesignedCover title={title} author={author} width={width} />}
+        {showImage && wide && (
+          // Hintergrund: dasselbe Bild unscharf und abgedunkelt, füllt die Hülle
+          <>
+            <Image
+              source={{ uri: coverUrl }}
+              // etwas größer als die Hülle, damit die weichgezeichneten Ränder nicht durchscheinen
+              style={[StyleSheet.absoluteFill, styles.blurBackground]}
+              contentFit="cover"
+              blurRadius={Math.max(8, width / 10)}
+              cachePolicy="disk"
+            />
+            <View style={[StyleSheet.absoluteFill, styles.dim]} />
+          </>
+        )}
         {showImage && (
           <Image
             source={{ uri: coverUrl }}
             style={StyleSheet.absoluteFill}
-            contentFit="cover"
+            contentFit={wide ? 'contain' : 'cover'}
             transition={300}
             cachePolicy="disk"
+            onLoad={(e) => {
+              const { width: w, height: h } = e.source;
+              if (w > 0 && h > 0) setLoaded({ url: coverUrl, ratio: h / w });
+            }}
             onError={() => setFailedUrl(coverUrl)}
             accessibilityLabel={`Cover von ${title}`}
           />
@@ -147,6 +179,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#ddd',
   },
   spine: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  dim: { backgroundColor: 'rgba(0,0,0,0.35)' },
+  blurBackground: { transform: [{ scale: 1.3 }] },
   frame: {
     position: 'absolute',
     borderWidth: StyleSheet.hairlineWidth * 2,
