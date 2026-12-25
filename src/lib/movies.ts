@@ -9,6 +9,8 @@ const WIKIPEDIA_EN = 'https://en.wikipedia.org/w/api.php';
 
 /** Film, Spielfilm, Zeichentrickfilm, Animations-Spielfilm, Fernsehfilm */
 const FILM_TYPES = ['Q11424', 'Q24869', 'Q202866', 'Q29168811', 'Q506240'];
+/** Zeichentrickfilm, Animations-Spielfilm, Computeranimationsfilm */
+const ANIMATION_TYPES = ['Q202866', 'Q29168811', 'Q581714'];
 
 export interface FilmSuggestion {
   title: string;
@@ -49,7 +51,8 @@ async function api<T>(base: string, params: Record<string, string>, signal?: Abo
 }
 
 function label(e: Entity | undefined) {
-  return e?.labels?.de?.value ?? e?.labels?.en?.value ?? '';
+  // „mul“ = sprachübergreifende Bezeichnung (Wikidata nutzt sie für gleich lautende Titel und Namen)
+  return e?.labels?.de?.value ?? e?.labels?.en?.value ?? e?.labels?.mul?.value ?? '';
 }
 
 /** Kinoplakate aus der englischen Wikipedia (dort sind sie als Bild der Filmseite hinterlegt). */
@@ -82,18 +85,35 @@ async function posters(titles: string[], signal?: AbortSignal): Promise<Map<stri
   return map;
 }
 
-async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
+async function findIds(query: string, signal?: AbortSignal) {
   const search = await api<{ query?: { search?: { title: string }[] } }>(
     WIKIDATA,
     {
       action: 'query',
       list: 'search',
-      srsearch: `${title} haswbstatement:${FILM_TYPES.map((t) => `P31=${t}`).join('|')}`,
+      srsearch: `${query} haswbstatement:${FILM_TYPES.map((t) => `P31=${t}`).join('|')}`,
       srlimit: '10',
     },
     signal,
   );
-  const ids = (search.query?.search ?? []).map((s) => s.title);
+  return (search.query?.search ?? []).map((s) => s.title);
+}
+
+/** Nachname der (ersten) Regie: „Lana Wachowski, Lilly Wachowski“ → „Wachowski“ */
+function directorSurname(director: string) {
+  const first = director.split(/,|\bund\b|&/)[0]?.trim() ?? '';
+  return first.split(/\s+/).pop() ?? '';
+}
+
+/**
+ * Sucht Filme bei Wikidata. Mit Regie wird deren Nachname mitgesucht – die Beschreibungen
+ * lauten etwa „Film von James Cameron (1997)“; das findet auch kurze Titel wie „Titanic“ oder
+ * „Up“ (deutsch „Oben“). Ohne Treffer folgt die Suche nur nach dem Titel.
+ */
+async function searchHits(title: string, signal?: AbortSignal, director = ''): Promise<Hit[]> {
+  const surname = directorSurname(director);
+  let ids = surname.length >= 3 ? await findIds(`${title} ${surname}`, signal) : [];
+  if (!ids.length) ids = await findIds(title, signal);
   if (!ids.length) return [];
 
   const { entities = {} } = await api<{ entities?: Record<string, Entity> }>(
@@ -102,7 +122,7 @@ async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
       action: 'wbgetentities',
       ids: ids.join('|'),
       props: 'claims|sitelinks|labels',
-      languages: 'de|en',
+      languages: 'de|en|mul',
       sitefilter: 'enwiki',
     },
     signal,
@@ -111,17 +131,23 @@ async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
   // Namen der Regisseur:innen (P57) und Genres (P136) nachladen
   const claimIds = (e: Entity, prop: string) =>
     (e.claims?.[prop] ?? []).map((c) => c.mainsnak?.datavalue?.value?.id ?? '');
-  const directorIds = [
-    ...new Set(Object.values(entities).flatMap((e) => [...claimIds(e, 'P57'), ...claimIds(e, 'P136')])),
+  // Pro Film höchstens 6 Genres (Wikidata listet teils über 15), Namen in Paketen à 50 laden
+  const genreIds = (e: Entity) => claimIds(e, 'P136').slice(0, 6);
+  const labelIds = [
+    ...new Set(Object.values(entities).flatMap((e) => [...claimIds(e, 'P57'), ...genreIds(e)])),
   ].filter(Boolean);
+  const chunks: string[][] = [];
+  for (let i = 0; i < labelIds.length; i += 50) chunks.push(labelIds.slice(i, i + 50));
   const [people, images] = await Promise.all([
-    directorIds.length
-      ? api<{ entities?: Record<string, Entity> }>(
+    Promise.all(
+      chunks.map((ids) =>
+        api<{ entities?: Record<string, Entity> }>(
           WIKIDATA,
-          { action: 'wbgetentities', ids: directorIds.slice(0, 50).join('|'), props: 'labels', languages: 'de|en' },
+          { action: 'wbgetentities', ids: ids.join('|'), props: 'labels', languages: 'de|en|mul' },
           signal,
-        ).then((r) => r.entities ?? {})
-      : Promise.resolve({} as Record<string, Entity>),
+        ).then((r) => r.entities ?? {}),
+      ),
+    ).then((parts) => Object.assign({}, ...parts) as Record<string, Entity>),
     posters(
       Object.values(entities)
         .map((e) => e.sitelinks?.enwiki?.title)
@@ -141,10 +167,14 @@ async function searchHits(title: string, signal?: AbortSignal): Promise<Hit[]> {
       const enwiki = e.sitelinks?.enwiki?.title;
       return {
         title: label(e),
-        altTitle: e.labels?.en?.value ?? enwiki ?? '',
+        altTitle: e.labels?.en?.value ?? e.labels?.mul?.value ?? enwiki ?? '',
         director: directors.join(', '),
         year: date.match(/^[+-]?(\d{4})/)?.[1] ?? '',
-        genre: pickFilmGenre(claimIds(e, 'P136').map((id) => label(people[id])).filter(Boolean)),
+        // Zeichentrick/Animation steht bei Wikidata meist als Werkart (P31), nicht als Genre (P136)
+        genre: pickFilmGenre([
+          ...(claimIds(e, 'P31').some((id) => ANIMATION_TYPES.includes(id)) ? ['Zeichentrickfilm'] : []),
+          ...genreIds(e).map((id) => label(people[id])).filter(Boolean),
+        ]),
         poster: enwiki ? (images.get(enwiki) ?? null) : null,
       };
     });
@@ -183,7 +213,7 @@ export async function searchFilm(title: string, director: string, signal?: Abort
   const d = director.trim();
   if (t.length < 2) return { covers: [], suggestion: null, genre: null };
 
-  const scored = (await searchHits(t, signal))
+  const scored = (await searchHits(t, signal, d))
     .map((h, i) => ({
       ...h,
       tSim: Math.max(filmTitleMatch(h.title, t), filmTitleMatch(h.altTitle, t)),

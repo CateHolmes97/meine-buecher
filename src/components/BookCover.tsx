@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
-import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { memo, useState } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, "Times New Roman", serif' });
 
@@ -38,7 +38,10 @@ const DEFAULT_RATIO = 1.5;
 const MIN_RATIO = 1.25;
 const MAX_RATIO = 1.6;
 
-export function BookCover({ title, author, coverUrl, width, style, children }: Props) {
+/** Cover einer Kachel; nur neu zeichnen, wenn sich etwas Sichtbares ändert (entlastet das Scrollen). */
+export const BookCover = memo(BookCoverInner);
+
+function BookCoverInner({ title, author, coverUrl, width, style, children }: Props) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   // Seitenverhältnis des geladenen Bildes (Höhe/Breite), je Bild-Adresse
   const [loaded, setLoaded] = useState<{ url: string; ratio: number } | null>(null);
@@ -53,9 +56,17 @@ export function BookCover({ title, author, coverUrl, width, style, children }: P
   return (
     <View style={[styles.shadow, { width, height }, style]}>
       <View style={[styles.cover, { width, height }]}>
-        {/* Gestaltetes Cover liegt darunter (beim Laden, ohne Bild, bei Ladefehler);
-            bei Querformat-Bildern entfällt es, dort füllt der unscharfe Hintergrund die Hülle */}
-        {!wide && <DesignedCover title={title} author={author} width={width} />}
+        {/* Noch kein Cover gesucht, oder das Bild lädt noch: deutlich als „lädt …“ zeigen.
+            Gestaltetes Cover nur, wenn es wirklich kein Bild gibt (oder es nicht lädt). */}
+        {coverUrl === undefined ? (
+          <LoadingCover title={title} width={width} label="Cover wird gesucht" spinning />
+        ) : showImage ? (
+          // Bleibt unter dem Bild liegen (keine graue Lücke bis es gezeichnet ist);
+          // der Ladekreis läuft nur, bis das Bild geladen ist
+          !wide && <LoadingCover title={title} width={width} label="lädt …" spinning={ratio === null} />
+        ) : (
+          <DesignedCover title={title} author={author} width={width} />
+        )}
         {showImage && wide && (
           // Hintergrund: dasselbe Bild unscharf und abgedunkelt, füllt die Hülle
           <>
@@ -105,6 +116,32 @@ export function BookCover({ title, author, coverUrl, width, style, children }: P
         />
         {children}
       </View>
+    </View>
+  );
+}
+
+/** Platzhalter, solange ein Cover gesucht wird oder das Bild noch lädt. */
+function LoadingCover({
+  title,
+  width,
+  label,
+  spinning,
+}: {
+  title: string;
+  width: number;
+  label: string;
+  spinning: boolean;
+}) {
+  const small = width < 80;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.loading]} accessibilityLabel={spinning ? `${title}: ${label}` : undefined}>
+      {!small && (
+        <Text style={[styles.loadingTitle, { fontSize: Math.max(10, Math.min(15, width * 0.1)) }]} numberOfLines={4}>
+          {title}
+        </Text>
+      )}
+      {spinning && <ActivityIndicator size="small" color="#8A7A68" />}
+      {spinning && !small && <Text style={styles.loadingLabel}>{label}</Text>}
     </View>
   );
 }
@@ -190,6 +227,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   mini: { alignItems: 'center', justifyContent: 'center' },
+  loading: {
+    backgroundColor: '#E9E2D6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 10,
+  },
+  loadingTitle: { fontFamily: SERIF, color: '#6E6255', textAlign: 'center', fontWeight: '600' },
+  loadingLabel: { fontSize: 11, color: '#8A7A68', textAlign: 'center' },
   ornament: { opacity: 0.9 },
   title: { fontFamily: SERIF, textAlign: 'center', fontWeight: '600' },
   rule: { width: '30%', height: 1, opacity: 0.8 },

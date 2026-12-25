@@ -20,6 +20,7 @@ export default function FilmsScreen() {
         status: f.status,
         genre: f.genre,
         shelf: shelfOf(f),
+        sorting: f.genre === undefined && !f.shelf,
         addedAt: f.addedAt,
         href: { pathname: '/film/edit', params: { id: f.id } } as const,
       })),

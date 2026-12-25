@@ -1,8 +1,12 @@
-// Regal-Ansicht für Bücher und Filme: Status-Filter, Sortierung, Gruppierung nach Regalen,
-// Regale verwalten und Titel per Ziehen (lange drücken) in ein anderes Regal verschieben.
+// Regal-Ansicht für Bücher und Filme: Suche, Status-Filter, Sortierung, Gruppierung nach Regalen,
+// Regale verwalten und Titel im Verschiebe-Modus per Ziehen in ein anderes Regal stellen.
+//
+// Scrollen und Ziehen sind bewusst getrennt: Im normalen Modus haben die Cover keine Zieh-Geste
+// (sonst blockiert sie im Browser das Scrollen). Lange drücken oder „✥ Verschieben“ startet den
+// Verschiebe-Modus; dort zieht man Cover, gescrollt wird über Regalnamen, Lücken oder den Rand.
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, router, type Href } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -42,9 +46,14 @@ export interface ShelfItem<S extends string> {
   genre: string | null | undefined;
   /** Regal, in dem der Titel steht (eigenes Regal oder Genre-Regal) */
   shelf: string;
+  /** Genre wird noch gesucht und kein eigenes Regal gewählt → Bereich „Wird einsortiert …“ */
+  sorting: boolean;
   addedAt: string;
   href: Href;
 }
+
+/** Interner Name des Bereichs für noch nicht einsortierte Titel (kein Ablageziel) */
+const PENDING = '\u0000pending';
 
 const SORTS = ['added', 'title', 'genre'] as const;
 type SortKey = (typeof SORTS)[number];
@@ -99,6 +108,20 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
 
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
+  const [moveMode, setMoveMode] = useState(false);
+
+  // Während gescrollt wird, bleibt die Anzeige stehen: Hintergrund-Ergebnisse (Cover, Genre)
+  // werden erst übernommen, wenn das Scrollen kurz ruht – so springt nichts unter dem Finger.
+  const [frozen, setFrozen] = useState<ShelfItem<S>[] | null>(null);
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onScrollActivity = (y: number) => {
+    scrollY.current = y;
+    if (moveMode) return;
+    if (!frozen) setFrozen(items);
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => setFrozen(null), 700);
+  };
+  const shown = frozen ?? items;
 
   const visible = useMemo(() => {
     // Suche: alle eingegebenen Wörter müssen in Titel oder Autor/Regie vorkommen
@@ -108,26 +131,34 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
       const text = normalize(`${i.title} ${i.byline}`);
       return words.every((w) => text.includes(w));
     };
-    const list = items.filter((i) => (filter === 'all' || i.status === filter) && matches(i));
+    const list = shown.filter((i) => (filter === 'all' || i.status === filter) && matches(i));
     const byTitle = (a: ShelfItem<S>, b: ShelfItem<S>) => collator.compare(a.title, b.title);
     if (sort === 'title') list.sort(byTitle);
     else if (sort === 'genre') {
       list.sort((a, b) => collator.compare(a.genre || '￿', b.genre || '￿') || byTitle(a, b));
     } else list.sort((a, b) => b.addedAt.localeCompare(a.addedAt));
     return list;
-  }, [items, filter, sort, query]);
+  }, [shown, filter, sort, query]);
 
   const sections = useMemo(() => {
     if (view === 'all') return [{ name: '', items: visible }];
     const byShelf = new Map<string, ShelfItem<S>[]>(shelves.map((s) => [s, []]));
+    const pending: ShelfItem<S>[] = [];
     for (const item of visible) {
+      // Noch nicht einsortiert: unten sammeln, statt später zwischen Regalen zu springen
+      if (item.sorting) {
+        pending.push(item);
+        continue;
+      }
       if (!byShelf.has(item.shelf)) byShelf.set(item.shelf, []);
       byShelf.get(item.shelf)!.push(item);
     }
-    return [...byShelf.entries()]
-      .map(([name, list]) => ({ name, items: list }))
-      // Bei aktivem Status-Filter oder Suche leere Regale ausblenden
-      .filter((s) => (filter === 'all' && !searching) || s.items.length > 0);
+    const list = [...byShelf.entries()]
+      .map(([name, items]) => ({ name, items }))
+      // Genre-Regale, die nur durch noch Einzusortierende entstanden wären, und bei Filter/Suche leere ausblenden
+      .filter((s) => s.items.length > 0 || (filter === 'all' && !searching && shelves.includes(s.name)));
+    if (pending.length) list.push({ name: PENDING, items: pending });
+    return list;
   }, [visible, shelves, view, filter, searching]);
 
   const counts = useMemo(() => {
@@ -143,10 +174,6 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
   // ausschließlich aus Referenzen (dragRef, latest) statt aus dem Render-Zustand.
   const [drag, setDragState] = useState<{ item: ShelfItem<S> } | null>(null);
   const dragRef = useRef<{ item: ShelfItem<S> } | null>(null);
-  const setDrag = (d: { item: ShelfItem<S> } | null) => {
-    dragRef.current = d;
-    setDragState(d);
-  };
   const latest = useRef({ view, onMove: props.onMove });
   useEffect(() => {
     latest.current = { view, onMove: props.onMove };
@@ -180,7 +207,7 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
     const contentY = pointer.current.y - origin.current.y - scrollTop.current + scrollY.current;
     let found: string | null = null;
     for (const [name, l] of sectionLayouts.current) {
-      if (contentY >= l.y && contentY < l.y + l.h) found = name;
+      if (name !== PENDING && contentY >= l.y && contentY < l.y + l.h) found = name;
     }
     if (found !== hoverRef.current) {
       hoverRef.current = found;
@@ -193,7 +220,9 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
     autoScroll.current = null;
   };
 
-  const onDragStart = (item: ShelfItem<S>, absX: number, absY: number) => {
+  // Stabile Rückrufe (nur Referenzen und Setter), damit die Kacheln nicht ständig neu zeichnen
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const onDragStart = useCallback((item: ShelfItem<S>, absX: number, absY: number) => {
     if (latest.current.view !== 'shelves') return;
     pointer.current = { x: absX, y: absY };
     containerRef.current?.measureInWindow((x, y) => {
@@ -204,10 +233,11 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
     });
     gScale.set(0.9);
     gScale.set(withSpring(1.12, { damping: 12 }));
-    setDrag({ item });
-  };
+    dragRef.current = { item };
+    setDragState({ item });
+  }, []);
 
-  const onDragMove = (absX: number, absY: number) => {
+  const onDragMove = useCallback((absX: number, absY: number) => {
     if (!dragRef.current) return;
     pointer.current = { x: absX, y: absY };
     gx.set(absX - origin.current.x);
@@ -227,9 +257,9 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
         updateHover();
       }, 16);
     } else if (!dir) stopAutoScroll();
-  };
+  }, []);
 
-  const onDragEnd = () => {
+  const onDragEnd = useCallback(() => {
     stopAutoScroll();
     const current = dragRef.current;
     if (!current) return;
@@ -240,29 +270,35 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
     setTimeout(() => (justDragged.current = false), 350);
     hoverRef.current = null;
     setHover(null);
-    setDrag(null);
-  };
+    dragRef.current = null;
+    setDragState(null);
+  }, []);
 
-  const open = (href: Href) => {
+  const open = useCallback((href: Href) => {
     if (!justDragged.current) router.push(href);
-  };
+  }, []);
+
+  const startMoveMode = useCallback(() => setMoveMode(true), []);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   // ---------- Darstellung ----------
   const renderRows = (list: ShelfItem<S>[]) => {
     const rows: ShelfItem<S>[][] = [];
     for (let i = 0; i < list.length; i += columns) rows.push(list.slice(i, i + columns));
     return rows.map((row) => (
-      <Shelf key={row.map((i) => i.id).join('|')}>
+      <Shelf key={row.map((i) => i.id).join('|')} animate={moveMode}>
         {row.map((item) => (
-          <DraggableTile
+          <Tile
             key={item.id}
             item={item}
             width={coverWidth}
-            enabled={view === 'shelves'}
+            moveMode={moveMode && view === 'shelves' && !item.sorting}
+            canMove={view === 'shelves'}
             dragging={drag?.item.id === item.id}
             statusColor={statusColors[item.status]}
             statusLabel={statusLabels[item.status]}
-            onPress={() => open(item.href)}
+            onOpen={open}
+            onLongPress={startMoveMode}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
             onDragEnd={onDragEnd}
@@ -323,9 +359,34 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
           small
           label={view === 'shelves' ? '▤ Regale' : '▦ Alle'}
           active={view === 'shelves'}
-          onPress={() => setView(view === 'shelves' ? 'all' : 'shelves')}
+          onPress={() => {
+            setMoveMode(false);
+            setView(view === 'shelves' ? 'all' : 'shelves');
+          }}
         />
       </View>
+
+      {view === 'shelves' && items.length > 0 && (
+        <View style={[styles.moveBar, moveMode && styles.moveBarActive]}>
+          {moveMode ? (
+            <>
+              <Text style={styles.moveText}>
+                Cover ziehen und über einem Regal loslassen. Scrollen über Regalnamen und Lücken.
+              </Text>
+              <Pressable onPress={() => setMoveMode(false)} style={styles.moveDone} accessibilityRole="button">
+                <Text style={styles.moveDoneText}>Fertig</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={styles.moveHint}>Cover lange drücken zum Verschieben</Text>
+              <Pressable onPress={() => setMoveMode(true)} style={styles.moveStart} accessibilityRole="button">
+                <Text style={styles.moveStartText}>✥ Verschieben</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
 
       {!loaded ? (
         <ActivityIndicator style={{ marginTop: 40 }} color={colors.accent} />
@@ -335,33 +396,36 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
         <ScrollView
           ref={scrollRef}
           scrollEnabled={!drag}
-          scrollEventThrottle={16}
-          onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+          scrollEventThrottle={32}
+          onScroll={(e) => onScrollActivity(e.nativeEvent.contentOffset.y)}
           onLayout={(e: LayoutChangeEvent) => {
             scrollTop.current = e.nativeEvent.layout.y;
             scrollHeight.current = e.nativeEvent.layout.height;
           }}
           contentContainerStyle={styles.list}
         >
-          {view === 'shelves' && (
-            <Text style={styles.hint}>Tipp: Cover gedrückt halten und in ein anderes Regal ziehen.</Text>
-          )}
           {visible.length === 0 && (
             <Empty
               icon={searching ? '🔍' : props.emptyIcon}
               title={searching ? `Nichts gefunden für „${query.trim()}“` : props.emptyFiltered}
             />
           )}
-          {/* Die Ziehlogik liest Referenzen nur in Gesten-/Layout-Rückrufen, nicht beim Rendern;
-              der Compiler-Linter kann das hier nicht unterscheiden. */}
-          {/* eslint-disable-next-line react-hooks/refs */}
           {sections.map((section) => (
             <View
               key={section.name || 'all'}
               onLayout={(e) => recordLayout(section.name, e)}
               style={[styles.section, hover === section.name && drag && styles.sectionHover]}
             >
-              {view === 'shelves' && (
+              {view === 'shelves' && section.name === PENDING && (
+                <View style={styles.sectionHeader}>
+                  <ActivityIndicator size="small" color={colors.muted} />
+                  <Text style={[styles.sectionTitle, styles.pendingTitle]} numberOfLines={1}>
+                    Wird einsortiert …
+                  </Text>
+                  <Text style={styles.sectionCount}>{section.items.length}</Text>
+                </View>
+              )}
+              {view === 'shelves' && section.name !== PENDING && (
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle} numberOfLines={1}>
                     {section.name}
@@ -380,7 +444,9 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
                 renderRows(section.items)
               ) : (
                 <View style={[styles.dropZone, hover === section.name && styles.dropZoneHover]}>
-                  <Text style={styles.dropZoneText}>Leer – Titel hierher ziehen</Text>
+                  <Text style={styles.dropZoneText}>
+                    {moveMode ? 'Leer – Cover hierher ziehen' : 'Leer – zum Befüllen „✥ Verschieben“ antippen'}
+                  </Text>
                 </View>
               )}
             </View>
@@ -455,52 +521,80 @@ export function CollectionShelf<S extends string>(props: Props<S>) {
 
 // ---------- Teile ----------
 
-function DraggableTile<S extends string>({
-  item,
-  width,
-  enabled,
-  dragging,
-  statusColor,
-  statusLabel,
-  onPress,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
-}: {
+interface TileProps<S extends string> {
   item: ShelfItem<S>;
   width: number;
-  enabled: boolean;
+  /** Verschiebe-Modus: Cover sofort ziehbar (scrollen dann über Lücken/Regalnamen) */
+  moveMode: boolean;
+  /** Ob Verschieben in dieser Ansicht überhaupt möglich ist (nur „Regale“) */
+  canMove: boolean;
   dragging: boolean;
   statusColor: string;
   statusLabel: string;
-  onPress: () => void;
+  onOpen: (href: Href) => void;
+  onLongPress: () => void;
   onDragStart: (item: ShelfItem<S>, x: number, y: number) => void;
   onDragMove: (x: number, y: number) => void;
   onDragEnd: () => void;
-}) {
-  // Lange drücken (0,35 s), dann ziehen. Kurz tippen öffnet den Titel.
+}
+
+/** Kachel; nur neu zeichnen, wenn sich ihre Daten ändern (entlastet das Scrollen). */
+const Tile = memo(function Tile<S extends string>(props: TileProps<S>) {
+  const { item, width, moveMode, canMove, dragging, statusColor, statusLabel, onOpen, onLongPress } = props;
+  const cover = (
+    <BookCover title={item.title} author={item.byline} coverUrl={item.coverUrl} width={width}>
+      <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+      {moveMode && (
+        <View style={styles.moveBadge} pointerEvents="none">
+          <Text style={styles.moveBadgeText}>✥</Text>
+        </View>
+      )}
+    </BookCover>
+  );
+
+  return (
+    <Animated.View
+      layout={moveMode ? LinearTransition.springify().damping(18) : undefined}
+      entering={moveMode ? TILE_ENTERING : undefined}
+      style={{ width }}
+    >
+      {moveMode ? (
+        <DragHandle {...props}>
+          <View style={[styles.tile, styles.tileMovable, dragging && styles.tileDragging]}>{cover}</View>
+        </DragHandle>
+      ) : (
+        // Normaler Modus: keine Zieh-Geste → Scrollen bleibt frei. Lange drücken startet das Verschieben.
+        <Pressable
+          onPress={() => onOpen(item.href)}
+          onLongPress={canMove ? onLongPress : undefined}
+          delayLongPress={450}
+          accessibilityLabel={`${item.title}, ${statusLabel}`}
+          accessibilityRole="link"
+          accessibilityHint={canMove ? 'Lange drücken zum Verschieben' : undefined}
+        >
+          {cover}
+        </Pressable>
+      )}
+    </Animated.View>
+  );
+}) as <S extends string>(props: TileProps<S>) => React.ReactElement;
+
+/** Zieh-Geste für den Verschiebe-Modus: Berühren und Bewegen zieht sofort. */
+function DragHandle<S extends string>({
+  item,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  children,
+}: TileProps<S> & { children: React.ReactNode }) {
   const pan = usePanGesture({
-    enabled,
-    activateAfterLongPress: 350,
+    minDistance: 4,
     runOnJS: true,
     onActivate: (e) => onDragStart(item, e.absoluteX, e.absoluteY),
     onUpdate: (e) => onDragMove(e.absoluteX, e.absoluteY),
     onFinalize: () => onDragEnd(),
   });
-
-  return (
-    <Animated.View layout={LinearTransition.springify().damping(18)} entering={TILE_ENTERING} style={{ width }}>
-      <GestureDetector gesture={pan}>
-        <View style={[styles.tile, dragging && styles.tileDragging]}>
-          <Pressable onPress={onPress} accessibilityLabel={`${item.title}, ${statusLabel}`} accessibilityRole="link">
-            <BookCover title={item.title} author={item.byline} coverUrl={item.coverUrl} width={width}>
-              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            </BookCover>
-          </Pressable>
-        </View>
-      </GestureDetector>
-    </Animated.View>
-  );
+  return <GestureDetector gesture={pan}>{children}</GestureDetector>;
 }
 
 function Chip({ label, active, onPress, small }: { label: string; active: boolean; onPress: () => void; small?: boolean }) {
@@ -516,9 +610,13 @@ function Chip({ label, active, onPress, small }: { label: string; active: boolea
   );
 }
 
-function Shelf({ children }: { children: React.ReactNode }) {
+function Shelf({ children, animate }: { children: React.ReactNode; animate: boolean }) {
   return (
-    <Animated.View style={styles.shelf} layout={LinearTransition} entering={SHELF_ENTERING}>
+    <Animated.View
+      style={styles.shelf}
+      layout={animate ? LinearTransition : undefined}
+      entering={animate ? SHELF_ENTERING : undefined}
+    >
       <View style={styles.shelfItems}>{children}</View>
       <LinearGradient colors={['#B98A5E', '#8C603B']} style={styles.board} />
       <LinearGradient colors={['rgba(60,35,15,0.25)', 'rgba(60,35,15,0)']} style={styles.boardShadow} />
@@ -663,7 +761,38 @@ const styles = StyleSheet.create({
   },
   boardShadow: { height: 10, marginHorizontal: 12 },
   tile: {},
+  tileMovable: { transform: [{ rotate: '-1.5deg' }], opacity: 0.95 },
   tileDragging: { opacity: 0.25 },
+  moveBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(138,75,42,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moveBadgeText: { color: '#fff', fontSize: 13 },
+  moveBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  moveBarActive: { backgroundColor: '#FFF1DE', borderWidth: 1, borderColor: '#E8C98A', paddingVertical: 10 },
+  moveHint: { flex: 1, fontSize: 12, color: colors.muted },
+  moveText: { flex: 1, fontSize: 13, color: colors.text, lineHeight: 18 },
+  moveStart: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: colors.accent },
+  moveStartText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  moveDone: { backgroundColor: colors.accent, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
+  moveDoneText: { color: colors.accentText, fontSize: 14, fontWeight: '700' },
+  pendingTitle: { color: colors.muted },
   statusDot: {
     position: 'absolute',
     top: 6,

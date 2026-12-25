@@ -13,10 +13,11 @@ export function shelfOf(item: { shelf?: string; genre?: string | null }) {
 /** Bezeichnungen, die kein Genre im Sinne eines Regals sind */
 const FILM_NON_GENRES = /^(literaturverfilmung|spielfilm|film|kinofilm|fernsehfilm|langfilm|kurzfilm|independentfilm|tonfilm|farbfilm)$/i;
 
+// Reihenfolge = Vorrang, wenn ein Film mehrere Genres hat (Animation zuerst: Shrek → Animation)
 const FILM_RENAMES: [RegExp, string][] = [
+  [/(zeichentrick|animations|computeranimations)/i, 'Animation'],
   [/science.?fiction/i, 'Science-Fiction'],
   [/fantasy/i, 'Fantasy'],
-  [/(zeichentrick|animations|computeranimations)/i, 'Animation'],
   [/kriminal|krimi|neo-noir|film noir/i, 'Krimi'],
   [/thriller/i, 'Thriller'],
   [/horror/i, 'Horror'],

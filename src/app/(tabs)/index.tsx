@@ -20,6 +20,7 @@ export default function BooksScreen() {
         status: b.status,
         genre: b.genre,
         shelf: shelfOf(b),
+        sorting: b.genre === undefined && !b.shelf,
         addedAt: b.addedAt,
         href: { pathname: '/book/edit', params: { id: b.id } } as const,
       })),
