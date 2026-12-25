@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { FriendlyError } from '@/lib/errors';
 import { colors } from '@/lib/theme';
 
 export interface BarcodeConfig<T> {
@@ -42,7 +43,7 @@ type State =
   | { kind: 'scanning' }
   | { kind: 'loading'; code: string }
   | { kind: 'notFound'; code: string }
-  | { kind: 'error'; code: string };
+  | { kind: 'error'; code: string; message?: string };
 
 export function BarcodeScanner<T>({ config, onFound, onManual, onCancel }: Props<T>) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -63,8 +64,10 @@ export function BarcodeScanner<T>({ config, onFound, onManual, onCancel }: Props
       const item = await config.lookup(code, controller.current.signal);
       if (item) onFound(item);
       else setState({ kind: 'notFound', code });
-    } catch {
-      if (!controller.current.signal.aborted) setState({ kind: 'error', code });
+    } catch (e) {
+      if (!controller.current.signal.aborted) {
+        setState({ kind: 'error', code, message: e instanceof FriendlyError ? e.message : undefined });
+      }
     }
   };
 
@@ -130,7 +133,8 @@ export function BarcodeScanner<T>({ config, onFound, onManual, onCancel }: Props
                 <Text style={styles.overlayText}>
                   {state.kind === 'notFound'
                     ? `Zur ${codeName} ${state.code} gibt es keinen Eintrag. Du kannst ${config.manualFields} selbst eingeben.`
-                    : 'Die Daten konnten nicht geladen werden. Prüfe die Internetverbindung oder gib die Daten selbst ein.'}
+                    : (state.message ??
+                      'Die Daten konnten nicht geladen werden. Prüfe die Internetverbindung oder gib die Daten selbst ein.')}
                 </Text>
                 <View style={styles.row}>
                   <Pressable onPress={retry} style={styles.secondary} accessibilityRole="button">

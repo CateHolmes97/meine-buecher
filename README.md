@@ -16,38 +16,43 @@ gebaut mit Expo (React Native) und Expo Router. Unten wechselt man per Tab zwisc
   auf dem Gerät, danach zeigt die App passende Filme zur Auswahl. Beim ersten Mal werden
   einige MB Sprachdaten geladen.
 - **DVD-/Blu-ray-Barcode scannen**: Bereits erfasste Filme werden erkannt („Den hast du
-  schon“). Neue Barcodes werden über opengtindb.org nachgeschlagen, sobald der
-  Vermittlungsdienst eingerichtet ist (siehe unten); bis dahin wird nur der Barcode übernommen.
+  schon“). Neue Barcodes werden über UPCitemdb nachgeschlagen (kostenlos, ohne Schlüssel),
+  sobald der Vermittlungsdienst eingerichtet ist (siehe unten); bis dahin wird nur der
+  Barcode übernommen.
 
 ## DVD-Barcode-Scan einrichten (einmalig)
 
-opengtindb.org ist eine kostenlose deutsche Produktdatenbank. Sie erlaubt keine Abfragen
-direkt aus einer Web-App und braucht eine persönliche Query-ID. Deshalb läuft die Abfrage
-über einen kleinen, kostenlosen Cloudflare Worker (`worker/ean-proxy.js`), der die Query-ID
-geheim hält.
+UPCitemdb kennt viele DVDs und Blu-rays, erlaubt aber keine Abfragen direkt aus einer
+Web-App. Deshalb läuft die Abfrage über eine kleine, kostenlose Funktion bei **Vercel**
+(Ordner `ean-proxy/`). Sie nimmt nur Barcodes an und speichert Ergebnisse 30 Tage zwischen,
+damit das Tageslimit von UPCitemdb (ca. 100 Abfragen) reicht.
 
-1. Auf **opengtindb.org** eine persönliche Query-ID beantragen (kostenlos).
-2. Ein kostenloses Konto bei **Cloudflare** (dash.cloudflare.com) anlegen.
-3. Im Terminal im Projektordner:
+1. Im Terminal (Anmeldung mit **„Continue with GitHub“**, kein neues Konto nötig):
 
    ```powershell
-   cd worker
-   npx wrangler login
-   npx wrangler secret put OPENGTINDB_QUERYID
-   npx wrangler deploy
+   cd "G:\Meine Apps\Bücher\ean-proxy"
+   npx vercel@latest login
+   npx vercel@latest --prod
    ```
 
-   `secret put` fragt nach der Query-ID. `deploy` zeigt am Ende die Adresse des Dienstes,
-   z. B. `https://meine-buecher-ean.<name>.workers.dev`.
-4. Die Adresse bei GitHub als Variable hinterlegen und neu veröffentlichen:
+   Beim ersten `--prod` fragt Vercel ein paar Dinge – jeweils die Vorgabe mit Enter
+   bestätigen, nur bei „Link to existing project?“ **N** wählen. Am Ende steht die Adresse,
+   z. B. `https://meine-buecher-ean.vercel.app`.
+2. Die Adresse der Funktion (mit `/api/ean` am Ende) bei GitHub hinterlegen und neu
+   veröffentlichen:
 
    ```powershell
-   gh variable set EAN_PROXY_URL --body "https://meine-buecher-ean.<name>.workers.dev"
+   gh variable set EAN_PROXY_URL --body "https://meine-buecher-ean.vercel.app/api/ean"
    gh workflow run pages.yml
    ```
 
+Optional zusätzlich **opengtindb.org** (deutsche Produktdatenbank) als zweite Quelle:
+persönliche Query-ID beantragen und bei Vercel als Umgebungsvariable `OPENGTINDB_QUERYID`
+hinterlegen (`npx vercel@latest env add OPENGTINDB_QUERYID production`, dann erneut
+`npx vercel@latest --prod`).
+
 Für Expo Go die Adresse in einer Datei `.env.local` eintragen:
-`EXPO_PUBLIC_EAN_PROXY_URL=https://meine-buecher-ean.<name>.workers.dev`
+`EXPO_PUBLIC_EAN_PROXY_URL=https://meine-buecher-ean.vercel.app/api/ean`
 
 ### Bücher
 

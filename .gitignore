@@ -43,3 +43,6 @@ yarn-error.*
 
 # Tesseract-Sprachdaten (werden zur Laufzeit geladen)
 *.traineddata
+
+# Vercel (lokale Projektverknüpfung)
+.vercel

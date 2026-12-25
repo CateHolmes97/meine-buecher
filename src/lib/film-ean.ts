@@ -1,7 +1,8 @@
 // DVD-/Blu-ray-Barcode (EAN) → Film.
-// Produktdaten kommen von opengtindb.org über einen kleinen Vermittlungsdienst (Cloudflare Worker,
-// siehe worker/ean-proxy.js). Dessen Adresse steht in EXPO_PUBLIC_EAN_PROXY_URL.
+// Produktnamen kommen von UPCitemdb (optional zusätzlich opengtindb) über einen kleinen
+// Vermittlungsdienst auf Vercel (Ordner ean-proxy/). Dessen Adresse steht in EXPO_PUBLIC_EAN_PROXY_URL.
 // Ohne Vermittlungsdienst wird nur der Barcode übernommen; Titel kommt dann per Eingabe oder Foto.
+import { FriendlyError } from './errors';
 import { identifyFilm } from './movies';
 import type { FilmFormat } from './types';
 
@@ -42,6 +43,8 @@ function detectFormat(text: string): FilmFormat {
 /** Produktname aus dem Handel bereinigen: „Matrix [Blu-ray] (Special Edition)“ → „Matrix“ */
 function cleanProductTitle(raw: string) {
   return raw
+    // Händler-Zusätze nach „|“ weglassen: „Harry Potter … (einzel-dvd) | Dvd | Condition Very Good“
+    .split('|')[0]
     .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
     .replace(
       /\b(dvd|blu-?ray|4k|uhd|ultra hd|steelbook|special edition|collector'?s edition|limited edition|extended( edition)?|director'?s cut|kinofassung|widescreen|2 dvds?|\d+ discs?|fsk \d+)\b/gi,
@@ -65,6 +68,11 @@ export async function lookupFilmEan(raw: string, signal?: AbortSignal): Promise<
 
   const res = await fetch(`${EAN_PROXY_URL}?ean=${ean}`, { signal });
   if (res.status === 404) return null;
+  if (res.status === 429) {
+    throw new FriendlyError(
+      'Die Barcode-Datenbank hat ihr Tageslimit erreicht. Morgen geht es wieder – bis dahin Titel eintippen oder das Cover fotografieren.',
+    );
+  }
   if (!res.ok) throw new Error(`Barcode-Suche: HTTP ${res.status}`);
   const product = (await res.json()) as ProxyProduct;
   const names = [product.detailname, product.name].filter((n): n is string => !!n?.trim());

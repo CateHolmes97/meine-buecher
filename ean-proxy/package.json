@@ -1,0 +1,6 @@
+{
+  "name": "meine-buecher-ean",
+  "private": true,
+  "type": "module",
+  "description": "Vercel-Funktion: DVD-/Blu-ray-Barcode nachschlagen für die Web-App „Meine Bücher“"
+}
