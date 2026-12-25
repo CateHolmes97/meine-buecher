@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   boardShadow: { height: 10, marginHorizontal: 12 },
-  tile: { userSelect: 'none' },
+  tile: {},
   tileDragging: { opacity: 0.25 },
   statusDot: {
     position: 'absolute',
